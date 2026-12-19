@@ -5,23 +5,38 @@ import Link from "next/link";
 import { Seal } from "../primitives/Seal";
 import { AIcon } from "./AdminPrimitives";
 import { DEMO_MODE } from "@/lib/demo";
+import type { SecondFactor } from "@/lib/api/auth";
 
 // Aranya Ceylon — ADMIN sign-in gate. The console is role-gated to ADMIN /
 // SUPERADMIN (spec §6). A real admin session (auth/me role) enters straight
 // through; offline / demo, this branded screen grants a local demo session so
 // the console stays reviewable without a backend (acceptance criterion §11).
 
-export function AdminGate({ onEnter, error }: { onEnter: (email: string, password: string) => void; error?: string | null }) {
+type OnEnter = (email: string, password: string, second?: SecondFactor) => Promise<"code" | void> | void;
+
+const linkBtn: React.CSSProperties = { background: "none", border: 0, padding: 0, cursor: "pointer", fontSize: 13, fontWeight: 600, color: "var(--ad-muted)" };
+
+export function AdminGate({ onEnter, error }: { onEnter: OnEnter; error?: string | null }) {
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [busy, setBusy] = React.useState(false);
+  // Second step for accounts with two-factor on (audit #41).
+  const [step, setStep] = React.useState<"password" | "code">("password");
+  const [useRecovery, setUseRecovery] = React.useState(false);
+  const [code, setCode] = React.useState("");
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
-    await Promise.resolve(onEnter(email, password));
+    const second: SecondFactor | undefined = step === "code"
+      ? (useRecovery ? { recoveryCode: code.trim() } : { totpCode: code.replace(/\s/g, "") })
+      : undefined;
+    const result = await Promise.resolve(onEnter(email, password, second));
+    if (result === "code") { setStep("code"); setCode(""); }
     setBusy(false);
   };
+
+  const backToPassword = () => { setStep("password"); setCode(""); setUseRecovery(false); setPassword(""); };
 
   return (
     <div className="admin" style={{ minHeight: "100vh", display: "grid", gridTemplateColumns: "1.1fr 1fr" }}>
@@ -58,11 +73,29 @@ export function AdminGate({ onEnter, error }: { onEnter: (email: string, passwor
       {/* right — sign-in */}
       <div style={{ display: "grid", placeItems: "center", padding: 40 }}>
         <form onSubmit={submit} style={{ width: "100%", maxWidth: 360 }}>
-          <div className="ad-eyebrow">Restricted area</div>
-          <h2 className="disp" style={{ fontSize: 32, fontWeight: 600, color: "var(--ad-ink)", marginTop: 6 }}>Sign in to the console</h2>
-          <p style={{ fontSize: 13.5, color: "var(--ad-muted)", marginTop: 6 }}>Staff access only. Every action is recorded in the audit log.</p>
+          <div className="ad-eyebrow">{step === "code" ? "Two-step verification" : "Restricted area"}</div>
+          <h2 className="disp" style={{ fontSize: 32, fontWeight: 600, color: "var(--ad-ink)", marginTop: 6 }}>{step === "code" ? "Enter your code" : "Sign in to the console"}</h2>
+          <p style={{ fontSize: 13.5, color: "var(--ad-muted)", marginTop: 6 }}>
+            {step === "code"
+              ? useRecovery
+                ? "Enter one of the recovery codes you saved when you turned on two-step verification. Each code works once."
+                : <>Open your authenticator app and enter the 6-digit code for <b style={{ color: "var(--ad-ink)" }}>{email}</b>.</>
+              : "Staff access only. Every action is recorded in the audit log."}
+          </p>
 
           <div style={{ display: "flex", flexDirection: "column", gap: 14, marginTop: 26 }}>
+            {step === "code" ? (
+              <div className="ad-field">
+                <label className="ad-label">{useRecovery ? "Recovery code" : "Authenticator code"}</label>
+                <input
+                  key={useRecovery ? "recovery" : "totp"}
+                  className="ad-input" value={code} onChange={(e) => setCode(e.target.value)} autoFocus required
+                  {...(useRecovery
+                    ? { placeholder: "XXXX-XXXX-XXXX-XXXX", autoComplete: "off", autoCapitalize: "characters", spellCheck: false, maxLength: 40 }
+                    : { placeholder: "123 456", inputMode: "numeric" as const, autoComplete: "one-time-code", pattern: "[0-9 ]{6,7}", maxLength: 7 })}
+                />
+              </div>
+            ) : (<>
             <div className="ad-field">
               <label className="ad-label">Work email</label>
               <input className="ad-input" type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="you@aranyaceylon.com" autoComplete="username" />
@@ -71,14 +104,23 @@ export function AdminGate({ onEnter, error }: { onEnter: (email: string, passwor
               <label className="ad-label">Password</label>
               <input className="ad-input" type="password" value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" autoComplete="current-password" />
             </div>
+            </>)}
             {error && (
               <div style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: "var(--neg)", background: "rgba(192,73,47,.08)", border: "1px solid rgba(192,73,47,.25)", borderRadius: 9, padding: "9px 12px" }}>
                 <AIcon name="alert" size={15} stroke="var(--neg)" />{error}
               </div>
             )}
             <button type="submit" className="ad-btn ad-btn-green" disabled={busy} style={{ justifyContent: "center", marginTop: 4, opacity: busy ? 0.7 : 1 }}>
-              {busy ? "Signing in…" : "Enter console"}
+              {busy ? (step === "code" ? "Verifying…" : "Signing in…") : (step === "code" ? "Verify and enter" : "Enter console")}
             </button>
+            {step === "code" && (
+              <div style={{ display: "flex", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                <button type="button" style={linkBtn} onClick={() => { setUseRecovery((v) => !v); setCode(""); }}>
+                  {useRecovery ? "Use authenticator code" : "Use a recovery code instead"}
+                </button>
+                <button type="button" style={linkBtn} onClick={backToPassword}>Use a different account</button>
+              </div>
+            )}
           </div>
 
           {DEMO_MODE && (

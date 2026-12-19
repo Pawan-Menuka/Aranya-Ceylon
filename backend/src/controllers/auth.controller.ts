@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { accountKey, recordFailure, recordSuccess, throttleRemainingMs, throttledMessage } from '../services/account-throttle.js';
 import { outboxEnabled } from '../lib/outbox.js';
 import { enqueueAuthEmail } from '../services/token.service.js';
 import { hash, verify } from '@node-rs/bcrypt';
@@ -234,6 +235,15 @@ export async function resetPassword(req: Request, res: Response) {
 export async function login(req: Request, res: Response) {
     const { email, password, totpCode, recoveryCode } = req.body as LoginInput;
 
+    // Per-account brake on top of the per-IP limiter (audit #44). Checked before
+    // the lookup, and unknown emails count the same, so it reveals nothing.
+    const throttleKey = accountKey('login', email);
+    const wait = throttleRemainingMs(throttleKey);
+    if (wait > 0) {
+        res.setHeader('Retry-After', String(Math.ceil(wait / 1000)));
+        return res.status(429).json({ error: throttledMessage(wait), code: 'ACCOUNT_THROTTLED' });
+    }
+
     const user = await prisma.user.findUnique({ where: { email } });
 
     // Always run a full bcrypt comparison, even when the email is unknown, so
@@ -244,6 +254,7 @@ export async function login(req: Request, res: Response) {
     const isValid = await verify(password, passwordHash);
 
     if (!user || !isValid) {
+        recordFailure(throttleKey);
         return res.status(401).json({ error: 'Invalid email or password' });
     }
 
@@ -281,10 +292,12 @@ export async function login(req: Request, res: Response) {
             throw err;
         }
         if (!ok) {
+            recordFailure(throttleKey);
             return res.status(401).json({ error: 'That verification code is not valid.', code: 'INVALID_TWO_FACTOR_CODE' });
         }
     }
 
+    recordSuccess(throttleKey);
     const { accessToken, refreshTokenPlaintext } = await issueTokenPair(user);
 
     if (user.role === 'ADMIN' || user.role === 'SUPERADMIN') {

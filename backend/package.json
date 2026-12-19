@@ -9,6 +9,7 @@
         "start:worker": "node dist/jobs/worker.js",
         "outbox:status": "node dist/jobs/outboxOps.js status",
         "outbox:replay": "node dist/jobs/outboxOps.js replay",
+        "promote-superadmin": "tsx src/scripts/promote-superadmin.ts",
         "typecheck": "tsc --noEmit",
         "lint": "eslint src",
         "test": "pnpm test:unit",
