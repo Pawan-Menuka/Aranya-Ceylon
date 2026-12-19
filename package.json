@@ -39,6 +39,10 @@
     "perf:staging-reads": "node scripts/performance/staging-readiness.mjs"
   },
   "pnpm": {
+    "overrides": {
+      "proxy-addr": "^2.0.8",
+      "cross-spawn@7": "^7.1.2"
+    },
     "ignoredBuiltDependencies": [
       "@prisma/engines",
       "esbuild",

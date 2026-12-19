@@ -351,6 +351,38 @@ export async function cancelOrderAndReleaseStock(orderId: string, note: string, 
 // ── Stripe webhook ─────────────────────────────────────────────────
 // Handles international market payments (USD).
 // express.raw() must be used on this route — see webhook.routes.ts
+// What a succeeded Stripe PaymentIntent needs for settlement.
+export interface SucceededStripeIntent {
+    id: string;
+    amount_received: number;
+    currency: string | null | undefined;
+}
+export type StripeSettlement = 'confirmed' | 'closed' | 'mismatch';
+
+// Bind a succeeded intent to the order and price recorded at checkout, then
+// confirm the order. The webhook and the stale-order sweep (which recovers a
+// payment whose webhook never arrived — pre-production audit #28) both settle
+// through here, so the two paths can never apply different checks.
+// confirmOrderPaid is idempotent: whichever path runs second is a no-op.
+export async function settleSucceededStripeIntent(
+    order: { id: string; status: OrderStatus; paymentIntentId: string | null; total: unknown; currency: string },
+    pi: SucceededStripeIntent,
+): Promise<StripeSettlement> {
+    const expectedAmount = Math.round(Number(order.total) * 100);
+    if (order.paymentIntentId !== pi.id ||
+        !Number.isSafeInteger(expectedAmount) || expectedAmount <= 0 ||
+        pi.amount_received !== expectedAmount ||
+        pi.currency?.toUpperCase() !== order.currency) {
+        return 'mismatch';
+    }
+    if (CLOSED_ORDER_STATUSES.includes(order.status)) {
+        await reportPaymentForClosedOrder(order, pi.id, 'Stripe');
+        return 'closed';
+    }
+    await confirmOrderPaid(order.id, pi.id, 'Stripe');
+    return 'confirmed';
+}
+
 export async function stripeWebhook(req: Request, res: Response) {
     const signature = req.headers['stripe-signature'] as string;
 
@@ -394,18 +426,9 @@ export async function stripeWebhook(req: Request, res: Response) {
                 // Ask it to retry rather than lose a legitimately paid order.
                 return res.status(503).json({ error: 'Payment intent is not recorded yet' });
             }
-            const expectedAmount = Math.round(Number(order.total) * 100);
-            if (order.paymentIntentId !== pi.id ||
-                !Number.isSafeInteger(expectedAmount) || expectedAmount <= 0 ||
-                pi.amount_received !== expectedAmount ||
-                pi.currency?.toUpperCase() !== order.currency) {
+            if (await settleSucceededStripeIntent(order, pi) === 'mismatch') {
                 return res.status(400).json({ error: 'Payment does not match the recorded order' });
             }
-            if (CLOSED_ORDER_STATUSES.includes(order.status)) {
-                await reportPaymentForClosedOrder(order, pi.id, 'Stripe');
-                break;
-            }
-            await confirmOrderPaid(order.id, pi.id, 'Stripe');
             break;
         }
         case 'payment_intent.payment_failed': {

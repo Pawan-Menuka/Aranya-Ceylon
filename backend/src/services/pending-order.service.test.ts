@@ -9,12 +9,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 const store = vi.hoisted(() => ({
     openOrders: [] as Array<{ id: string; paymentIntentId: string | null }>,
     lastWhere: null as unknown,
+    fullOrder: null as null | Record<string, unknown>,
 }));
 
 vi.mock('../lib/prisma.js', () => ({
     prisma: {
         order: {
             findMany: async ({ where }: { where: unknown }) => { store.lastWhere = where; return store.openOrders; },
+            findUnique: vi.fn(async () => store.fullOrder),
         },
     },
 }));
@@ -23,11 +25,12 @@ vi.mock('./stripe.service.js', () => ({
 }));
 vi.mock('../controllers/webhook.controller.js', () => ({
     cancelOrderAndReleaseStock: vi.fn(async () => {}),
+    settleSucceededStripeIntent: vi.fn(async () => 'confirmed'),
 }));
 
 import { cancelPendingOrder, supersedePendingOrders, pendingOrderTtlMs, isPastForceCancelAge } from './pending-order.service.js';
 import { stripe } from './stripe.service.js';
-import { cancelOrderAndReleaseStock } from '../controllers/webhook.controller.js';
+import { cancelOrderAndReleaseStock, settleSucceededStripeIntent } from '../controllers/webhook.controller.js';
 
 const retrieve = vi.mocked(stripe.paymentIntents.retrieve);
 const cancel = vi.mocked(stripe.paymentIntents.cancel);
@@ -37,6 +40,7 @@ beforeEach(() => {
     vi.clearAllMocks();
     vi.unstubAllEnvs();
     store.openOrders = [];
+    store.fullOrder = { id: 'o1', status: 'PENDING', paymentIntentId: 'pi_1', total: '33.99', currency: 'USD' };
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -55,12 +59,58 @@ describe('cancelPendingOrder', () => {
         expect(cancel.mock.invocationCallOrder[0]!).toBeLessThan(vi.mocked(cancelOrderAndReleaseStock).mock.invocationCallOrder[0]!);
     });
 
-    it.each(['succeeded', 'processing', 'requires_capture'])('leaves the order open while its payment is %s', async (status) => {
+    it.each(['processing', 'requires_capture'])('leaves the order open while its payment is %s', async (status) => {
         vi.stubEnv('PAYMENTS_MODE', 'live');
         retrieve.mockResolvedValue(intentWithStatus(status));
         expect(await cancelPendingOrder({ id: 'o1', paymentIntentId: 'pi_1' }, 'note', { force: true })).toBe(false);
         expect(cancel).not.toHaveBeenCalled();
         expect(cancelOrderAndReleaseStock).not.toHaveBeenCalled();
+    });
+
+    // Pre-production audit #28 (B2): a payment that succeeded at Stripe but whose
+    // webhook never arrived used to be skipped as "settling" on every sweep, so
+    // the customer was charged and the order stayed PENDING for ever. The sweep
+    // now confirms it through the same checks the webhook applies.
+    it('confirms an order whose payment succeeded but whose webhook never arrived', async () => {
+        vi.stubEnv('PAYMENTS_MODE', 'live');
+        const intent = { status: 'succeeded', id: 'pi_1', amount_received: 3399, currency: 'usd' };
+        retrieve.mockResolvedValue(intent as unknown as Awaited<ReturnType<typeof stripe.paymentIntents.retrieve>>);
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
+        expect(await cancelPendingOrder({ id: 'o1', paymentIntentId: 'pi_1' }, 'note', { force: true })).toBe(false);
+
+        expect(settleSucceededStripeIntent).toHaveBeenCalledWith(store.fullOrder, intent);
+        expect(cancel).not.toHaveBeenCalled();
+        expect(cancelOrderAndReleaseStock).not.toHaveBeenCalled();
+        expect(warn).toHaveBeenCalledWith(expect.stringContaining('o1'));
+        warn.mockRestore();
+    });
+
+    it('never cancels a succeeded payment, even when confirming it fails', async () => {
+        vi.stubEnv('PAYMENTS_MODE', 'live');
+        retrieve.mockResolvedValue(intentWithStatus('succeeded'));
+        vi.mocked(settleSucceededStripeIntent).mockRejectedValueOnce(new Error('db down'));
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        expect(await cancelPendingOrder({ id: 'o1', paymentIntentId: 'pi_1' }, 'note', { force: true })).toBe(false);
+
+        expect(cancel).not.toHaveBeenCalled();
+        expect(cancelOrderAndReleaseStock).not.toHaveBeenCalled();
+        expect(error).toHaveBeenCalled();
+        error.mockRestore();
+    });
+
+    it('raises an alarm, and does not confirm, when the succeeded payment does not match the order', async () => {
+        vi.stubEnv('PAYMENTS_MODE', 'live');
+        retrieve.mockResolvedValue(intentWithStatus('succeeded'));
+        vi.mocked(settleSucceededStripeIntent).mockResolvedValueOnce('mismatch');
+        const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+        expect(await cancelPendingOrder({ id: 'o1', paymentIntentId: 'pi_1' }, 'note', { force: true })).toBe(false);
+
+        expect(cancelOrderAndReleaseStock).not.toHaveBeenCalled();
+        expect(error).toHaveBeenCalledWith(expect.stringContaining('o1'));
+        error.mockRestore();
     });
 
     it('releases an order whose intent Stripe already cancelled', async () => {

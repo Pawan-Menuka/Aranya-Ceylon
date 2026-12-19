@@ -26,6 +26,14 @@ const refundOrderSchema = z.object({
 // --- List all orders with market filter ---
 // Whitelist query enum values so an invalid ?market=/?status= can't reach
 // Prisma as a bad enum and 500 (BUG-22).
+// The only customer fields an order response may carry. Loading the whole User
+// row would send passwordHash and the two-factor secret to the browser
+// (pre-production audit #27).
+const ORDER_RESPONSE_INCLUDE = {
+    user: { select: { id: true, name: true, email: true } },
+    items: true,
+} as const satisfies Prisma.OrderInclude;
+
 const VALID_MARKETS = ['LOCAL', 'INTERNATIONAL', 'BOTH'] as const satisfies readonly Market[];
 const VALID_ORDER_STATUSES = ['PENDING', 'PAID', 'PROCESSING', 'SHIPPED', 'DELIVERED', 'CANCELLED', 'REFUNDED'] as const satisfies readonly OrderStatus[];
 
@@ -159,7 +167,7 @@ export async function updateOrderStatus(req: Request, res: Response) {
                 code: 'PAYMENT_IN_PROGRESS',
             });
         }
-        order = await prisma.order.findUnique({ where: { id }, include: { user: true, items: true } });
+        order = await prisma.order.findUnique({ where: { id }, include: ORDER_RESPONSE_INCLUDE });
         if (!order || order.status !== 'CANCELLED') {
             return res.status(409).json({ error: ORDER_CHANGED, code: 'ORDER_CHANGED' });
         }
@@ -180,7 +188,7 @@ export async function updateOrderStatus(req: Request, res: Response) {
                 data: { orderId: id, status, note: note ?? `Status updated to ${status}` },
             });
 
-            const updated = await tx.order.findUnique({ where: { id }, include: { user: true, items: true } });
+            const updated = await tx.order.findUnique({ where: { id }, include: ORDER_RESPONSE_INCLUDE });
             const recipient = updated?.user?.email ?? updated?.guestEmail;
             if (updated && outboxEnabled() && status === 'SHIPPED' && trackingNumber && recipient) {
                 const episode = createHash('sha256').update(trackingNumber).digest('hex');
