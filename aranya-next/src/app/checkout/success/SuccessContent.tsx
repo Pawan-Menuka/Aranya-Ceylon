@@ -5,6 +5,23 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useCart } from "@/components/CartContext";
 import { pollOrderPaid } from "@/lib/api/checkout";
+import { formatOrderNumber } from "@/lib/order-number";
+
+// Only a payment gateway sends a shopper here with an order id (Stripe after
+// it accepted the payment, PayHere's return_url after payment), so the basket
+// is emptied even while confirmation is still pending — leaving the paid items
+// in it invited paying twice (pre-production audit #36). Once per order: a
+// later refresh of this page must not wipe a new basket.
+const CLEARED_ORDER_KEY = "aranya:checkout-cleared-order";
+function clearOncePerOrder(orderId: string, clear: () => void) {
+  try {
+    if (sessionStorage.getItem(CLEARED_ORDER_KEY) === orderId) return;
+    sessionStorage.setItem(CLEARED_ORDER_KEY, orderId);
+  } catch {
+    /* storage disabled — clear anyway */
+  }
+  clear();
+}
 
 type Status = "polling" | "confirmed" | "still-processing";
 
@@ -26,11 +43,11 @@ export function SuccessContent() {
     }
     pollOrderPaid(orderId, 12, 1500, { signal: controller.signal }).then((paid) => {
       if (controller.signal.aborted) return;
+      if (clearedOrder.current !== orderId) {
+        clearedOrder.current = orderId;
+        clearOncePerOrder(orderId, clearCart.current);
+      }
       if (paid) {
-        if (clearedOrder.current !== orderId) {
-          clearedOrder.current = orderId;
-          clearCart.current();
-        }
         setStatus("confirmed");
       } else {
         setStatus("still-processing");
@@ -75,7 +92,7 @@ export function SuccessContent() {
             <div style={{ display: "inline-flex", gap: 28, margin: "26px 0 32px", padding: "18px 30px", background: "var(--surface)", borderRadius: 12 }}>
               <div>
                 <div style={{ fontFamily: "var(--font-ui)", fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700, marginBottom: 4 }}>Order no.</div>
-                <div className="disp" style={{ fontSize: 22, color: "var(--ink)", fontWeight: 600 }}>{orderId}</div>
+                <div className="disp" style={{ fontSize: 22, color: "var(--ink)", fontWeight: 600 }}>{formatOrderNumber(orderId)}</div>
               </div>
             </div>
           )}
@@ -110,7 +127,7 @@ export function SuccessContent() {
           We haven&rsquo;t received final confirmation for this order yet. If your payment
           went through, we&rsquo;ll email you as soon as it&rsquo;s confirmed — you don&rsquo;t need to
           do anything. If you were charged and don&rsquo;t hear from us shortly, contact support
-          {orderId ? <> with order <strong>{orderId}</strong></> : null}.
+          {orderId ? <> with order <strong>{formatOrderNumber(orderId)}</strong></> : null}.
         </p>
         <div>
           <Link href="/products" className="btn btn-intl" style={{ display: "inline-flex", width: "auto", padding: "14px 34px", textDecoration: "none" }}>

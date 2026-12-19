@@ -42,6 +42,8 @@ async function logWebhookEvent(params: {
 // double-decrementing gift-component stock, or double-counting a coupon).
 // Regular-item stock isn't touched here at all — it's reserved at checkout-
 // intent creation instead (see checkout.controller.ts).
+const CONFIRM_PAYMENT_TX_TIMEOUT_MS = 20_000;
+
 export async function confirmOrderPaid(orderId: string, paymentRef: string, gateway: string) {
     // The transaction returns the data needed for the confirmation email — but
     // ONLY when this delivery is the one that flipped PENDING→PAID, so retries
@@ -88,36 +90,63 @@ export async function confirmOrderPaid(orderId: string, paymentRef: string, gate
         // packs exactly one jar-sized portion of each component per box) and
         // the order's market. An unresolvable component is logged for manual
         // review, never blocks the order.
-        // Resolved per order item concurrently (N+1 fix, perf audit #7) —
-        // each item's gift-box resolution is independent of the others, so
-        // running them one after another was pure serial latency for no
-        // correctness benefit; `giftIssues.push` from concurrent iterations
-        // is safe since Node's event loop never interleaves it mid-call.
+        // Every query here is a network round trip, and an interactive
+        // transaction runs them one at a time on its connection (so the old
+        // Promise.all bought nothing). Three lookups per component pushed a
+        // big gift order past the transaction timeout, rolling the payment
+        // back on every webhook retry (pre-production audit #33). The
+        // catalogue is now read in four batched queries; only the conditional
+        // stock decrements remain per component, because each must stay atomic.
         const giftIssues: string[] = [];
-        await Promise.all(order.items.map(async (item) => {
-            const product = await tx.product.findUnique({ where: { id: item.productId }, select: { slug: true } });
-            if (!product || !product.slug.startsWith('gift-')) return;
+        const productIds = [...new Set(order.items.map((item) => item.productId))];
+        const giftProducts = (await tx.product.findMany({
+            where: { id: { in: productIds }, slug: { startsWith: 'gift-' } },
+            select: { id: true, slug: true },
+        })).filter((p) => p.slug.startsWith('gift-'));
 
-            const giftSet = await tx.giftSet.findUnique({ where: { slug: product.slug.slice('gift-'.length) } });
-            if (!giftSet) return;
+        if (giftProducts.length > 0) {
+            const giftSets = await tx.giftSet.findMany({
+                where: { slug: { in: giftProducts.map((p) => p.slug.slice('gift-'.length)) } },
+            });
+            const giftSetBySlug = new Map(giftSets.map((g) => [g.slug, g]));
+            const componentNames = [...new Set(giftSets.flatMap((g) => g.contents))];
+            const components = await tx.product.findMany({
+                where: { name: { in: componentNames } },
+                select: { id: true, name: true },
+            });
+            const componentByName = new Map<string, string>();
+            for (const c of components) if (!componentByName.has(c.name)) componentByName.set(c.name, c.id);
+            const variants = await tx.variant.findMany({
+                where: { productId: { in: [...componentByName.values()] }, market: { in: [order.market, 'BOTH'] } },
+                select: { id: true, productId: true, weight: true, market: true },
+            });
+            // Prefer a variant for the order's own market over a BOTH one.
+            const findVariant = (productId: string, grams: number) =>
+                variants.find((v) => v.productId === productId && v.weight === grams && v.market === order.market) ??
+                variants.find((v) => v.productId === productId && v.weight === grams);
+            const giftSlugByProductId = new Map(giftProducts.map((p) => [p.id, p.slug.slice('gift-'.length)]));
 
-            const jarGrams = parseInt(giftSet.jar, 10) || 50;
-            for (const name of giftSet.contents) {
-                const component = await tx.product.findFirst({ where: { name } });
-                if (!component) { giftIssues.push(`${name}: no matching product`); continue; }
+            for (const item of order.items) {
+                const slug = giftSlugByProductId.get(item.productId);
+                const giftSet = slug ? giftSetBySlug.get(slug) : undefined;
+                if (!giftSet) continue;
 
-                const variant = await tx.variant.findFirst({
-                    where: { productId: component.id, weight: jarGrams, market: { in: [order.market, 'BOTH'] } },
-                });
-                if (!variant) { giftIssues.push(`${name}: no ${jarGrams}g variant for ${order.market}`); continue; }
+                const jarGrams = parseInt(giftSet.jar, 10) || 50;
+                for (const name of giftSet.contents) {
+                    const componentId = componentByName.get(name);
+                    if (!componentId) { giftIssues.push(`${name}: no matching product`); continue; }
 
-                const dec = await tx.variant.updateMany({
-                    where: { id: variant.id, stock: { gte: item.quantity } },
-                    data: { stock: { decrement: item.quantity } },
-                });
-                if (dec.count === 0) giftIssues.push(`${name}: insufficient stock`);
+                    const variant = findVariant(componentId, jarGrams);
+                    if (!variant) { giftIssues.push(`${name}: no ${jarGrams}g variant for ${order.market}`); continue; }
+
+                    const dec = await tx.variant.updateMany({
+                        where: { id: variant.id, stock: { gte: item.quantity } },
+                        data: { stock: { decrement: item.quantity } },
+                    });
+                    if (dec.count === 0) giftIssues.push(`${name}: insufficient stock`);
+                }
             }
-        }));
+        }
         if (giftIssues.length > 0) {
             await tx.orderEvent.create({
                 data: {
@@ -157,6 +186,11 @@ export async function confirmOrderPaid(orderId: string, paymentRef: string, gate
             market: order.market as string,
             itemCount: order.items.length,
         };
+    }, {
+        // Prisma's 5 s default is too tight for a large gift order on a distant
+        // database; a rollback here leaves a paid order PENDING (audit #33).
+        timeout: CONFIRM_PAYMENT_TX_TIMEOUT_MS,
+        maxWait: 5_000,
     });
 
     // Only log the transition on the FIRST flip — the transaction returns null

@@ -3,11 +3,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { IncrementalCache } from "../../aranya-next/node_modules/next/dist/server/lib/incremental-cache/index.js";
 import { verifiedCookieMarket } from "../../aranya-next/src/lib/market-cookie.server";
 
-const request = vi.hoisted(() => ({ market: undefined as string | undefined, visitor: "guest-a" }));
-vi.mock("next/headers", () => ({ cookies: () => ({
-  get: (name: string) => name === "x-market" && request.market ? { value: request.market } : undefined,
-  toString: () => `x-market=${request.market ?? ""}; guestCartToken=${request.visitor}; refresh=${request.visitor}`,
-}) }));
+const request = vi.hoisted(() => ({ market: undefined as string | undefined, visitor: "guest-a", country: undefined as string | undefined }));
+vi.mock("next/headers", () => ({
+  cookies: () => ({
+    get: (name: string) => name === "x-market" && request.market ? { value: request.market } : undefined,
+    toString: () => `x-market=${request.market ?? ""}; guestCartToken=${request.visitor}; refresh=${request.visitor}`,
+  }),
+  headers: () => ({ get: (name: string) => name === "cf-ipcountry" ? request.country ?? null : null }),
+}));
 const secret = "public-cache-unit-fixture-secret-only";
 // Independent oracle for the canonical, guest-independent cookie the cache layer sends upstream.
 function canonicalMarketCookie(market: string, key: string): string {
@@ -21,7 +24,7 @@ function token(claims: Record<string, unknown>, key = secret, header = { alg: "H
 }
 beforeEach(() => {
   vi.resetModules(); vi.stubGlobal("window", undefined); vi.stubEnv("MARKET_COOKIE_SECRET", secret);
-  request.market = undefined; request.visitor = "guest-a";
+  request.market = undefined; request.visitor = "guest-a"; request.country = undefined;
 });
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
@@ -148,5 +151,47 @@ describe("verified public Data Cache", () => {
     expect(fetcher.mock.lastCall![0]).toBe("/api/products");
     expect(fetcher.mock.lastCall![1]).toMatchObject({ cache: "no-cache", credentials: "include" });
     expect(fetcher.mock.lastCall![1].headers).toBeUndefined();
+  });
+});
+
+// Pre-production audit #32: the API defaults a cookie-less visitor to LOCAL when
+// Cloudflare says LK and TRUST_CLOUDFLARE=true (backend middleware/market.ts).
+// The storefront used to answer differently (USD page, LKR cart), so every
+// add-to-cart was rejected. Shell, cached reads and API must now agree.
+describe("cookie-less market default matches the API", () => {
+  async function load() {
+    const fetcher = vi.fn(async () => Response.json({})); vi.stubGlobal("fetch", fetcher);
+    const { publicApiFetch } = await import("../../aranya-next/src/lib/api/public");
+    const { resolveMarket } = await import("../../aranya-next/src/lib/market");
+    const upstreamCookie = async () => { await publicApiFetch("/products"); return fetcher.mock.lastCall![1].headers.get("cookie"); };
+    return { resolveMarket, upstreamCookie };
+  }
+
+  it("treats a Sri Lankan visitor as local when Cloudflare is trusted, like the API", async () => {
+    vi.stubEnv("TRUST_CLOUDFLARE", "true"); request.country = "LK";
+    const { resolveMarket, upstreamCookie } = await load();
+    expect(await resolveMarket()).toBe("local");
+    expect(await upstreamCookie()).toBe(`x-market=${canonicalMarketCookie("local", secret)}`);
+  });
+
+  it("falls back to the geo default for an invalid cookie, as the API does", async () => {
+    vi.stubEnv("TRUST_CLOUDFLARE", "true"); request.country = "LK";
+    request.market = token({ market: "international" }, "wrong-secret");
+    const { resolveMarket, upstreamCookie } = await load();
+    expect(await resolveMarket()).toBe("local");
+    expect(await upstreamCookie()).toBe(`x-market=${canonicalMarketCookie("local", secret)}`);
+  });
+
+  it("lets a valid cookie win over the country header", async () => {
+    vi.stubEnv("TRUST_CLOUDFLARE", "true"); request.country = "LK";
+    request.market = token({ market: "international" });
+    const { resolveMarket } = await load();
+    expect(await resolveMarket()).toBe("intl");
+  });
+
+  it.each([["with", secret], ["without", ""]])("ignores the country header when Cloudflare is not trusted (%s the cookie secret)", async (_label, key) => {
+    vi.stubEnv("MARKET_COOKIE_SECRET", key); request.country = "LK";
+    const { resolveMarket } = await load();
+    expect(await resolveMarket()).toBe("intl");
   });
 });

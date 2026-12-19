@@ -13,6 +13,7 @@ import { createIntent, pollOrderPaid, type CheckoutInput, type PayHereIntent, ty
 import { getCartTotals, type ServerTotals } from "@/lib/api/cart";
 import { CONFIG, fmt as fmtMoney } from "@/lib/cart";
 import type { Market } from "@/lib/types";
+import { formatOrderNumber } from "@/lib/order-number";
 
 const StripePaymentForm = dynamic(
   () => import("./StripePaymentForm").then((m) => m.StripePaymentForm),
@@ -29,7 +30,10 @@ const StripePaymentForm = dynamic(
 // Layout primitives
 // ---------------------------------------------------------------------------
 
-function CheckoutHeader({ market, onMarket }: { market: Market; onMarket: (m: Market) => void }) {
+// Without onMarket the USD/LKR switch is not shown: on the payment screens the
+// order's currency is fixed, and switching there made the Pay button show Rs
+// while Stripe charged USD (pre-production audit #37).
+function CheckoutHeader({ market, onMarket }: { market: Market; onMarket?: (m: Market) => void }) {
   return (
     <header style={{ background: "var(--brand)", color: "#FDFAF5", borderBottom: "1px solid rgba(253,250,245,.14)" }}>
       <div style={{ maxWidth: 1180, margin: "0 auto", padding: "0 40px", height: 76, display: "flex", alignItems: "center", justifyContent: "space-between" }}>
@@ -45,11 +49,13 @@ function CheckoutHeader({ market, onMarket }: { market: Market; onMarket: (m: Ma
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#E6B860" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="11" width="18" height="11" rx="2" /><path d="M7 11V7a5 5 0 0 1 10 0v4" /></svg>
             Secure checkout
           </span>
+          {onMarket && (
           <div style={{ display: "inline-flex", border: "1px solid rgba(253,250,245,.28)", borderRadius: 999, overflow: "hidden" }}>
             {([["intl", "USD"], ["local", "LKR"]] as [Market, string][]).map(([m, l]) => (
               <button key={m} onClick={() => onMarket(m)} style={{ background: market === m ? "rgba(253,250,245,.95)" : "transparent", color: market === m ? "var(--brand)" : "rgba(253,250,245,.85)", border: 0, cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: 12, fontWeight: 700, padding: "7px 14px" }}>{l}</button>
             ))}
           </div>
+          )}
         </div>
       </div>
     </header>
@@ -211,7 +217,7 @@ function OrderConfirmation({ order }: { order: { id: string; email: string; tota
         We&rsquo;ve emailed a confirmation to <b>{order.email || "your inbox"}</b>. Each order is sealed within 24 hours, fresh from the hill country.
       </p>
       <div style={{ display: "inline-flex", gap: 28, margin: "26px 0 32px", padding: "18px 30px", background: "var(--surface)", borderRadius: 12 }}>
-        <div><div style={{ fontFamily: "var(--font-ui)", fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700, marginBottom: 4 }}>Order no.</div><div className="disp" style={{ fontSize: 22, color: "var(--ink)", fontWeight: 600 }}>{order.id}</div></div>
+        <div><div style={{ fontFamily: "var(--font-ui)", fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700, marginBottom: 4 }}>Order no.</div><div className="disp" style={{ fontSize: 22, color: "var(--ink)", fontWeight: 600 }}>{order.id ? formatOrderNumber(order.id) : ""}</div></div>
         <div style={{ width: 1, background: "var(--line)" }} />
         <div><div style={{ fontFamily: "var(--font-ui)", fontSize: 11, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--muted)", fontWeight: 700, marginBottom: 4 }}>Total</div><div className="disp" style={{ fontSize: 22, color: "var(--ink)", fontWeight: 600 }}>{order.total}</div></div>
       </div>
@@ -285,13 +291,19 @@ const INTL_COUNTRIES = [
 // but replaces the left column with a payment review + card form.
 // ---------------------------------------------------------------------------
 
+// The amount Stripe will actually charge, from the PaymentIntent itself; the
+// cart-derived label is only a fallback for an older API response (audit #37).
+function chargedLabel(intent: StripeIntent, fallback: string): string {
+  if (typeof intent.amount !== "number" || !intent.currency) return fallback;
+  return fmtMoney(intent.amount / 100, intent.currency.toUpperCase() === "LKR" ? "local" : "intl");
+}
+
 function StripePaymentScreen({
   intent,
   totalLabel,
   contactSummary,
   shippingSummary,
   market,
-  onMarket,
   onPaid,
   serverTotals,
 }: {
@@ -300,14 +312,13 @@ function StripePaymentScreen({
   contactSummary: string;
   shippingSummary: string;
   market: Market;
-  onMarket: (m: Market) => void;
   onPaid: () => void;
   serverTotals: ServerTotals | null;
 }) {
   const [stripeError, setStripeError] = React.useState("");
   return (
     <div className="aranya" style={{ minHeight: "100vh", background: "var(--bg)" }}>
-      <CheckoutHeader market={market} onMarket={onMarket} />
+      <CheckoutHeader market={market} />
       <div style={{ maxWidth: 1180, margin: "0 auto", padding: "36px 40px 90px" }}>
         <h1 className="disp" style={{ fontSize: 44, color: "var(--brand)", margin: "0 0 26px", lineHeight: 1.02 }}>Payment</h1>
         <div className="ck-cols">
@@ -332,7 +343,7 @@ function StripePaymentScreen({
               <StripePaymentForm
                 key={intent.orderId}
                 intent={intent}
-                totalLabel={totalLabel}
+                totalLabel={chargedLabel(intent, totalLabel)}
                 onPaid={onPaid}
                 onError={setStripeError}
               />
@@ -359,13 +370,11 @@ function StubPaymentScreen({
   intent,
   totalLabel,
   market,
-  onMarket,
   onPaid,
 }: {
   intent: StubIntent;
   totalLabel: string;
   market: Market;
-  onMarket: (m: Market) => void;
   onPaid: () => void;
 }) {
   const [confirming, setConfirming] = React.useState(false);
@@ -399,7 +408,7 @@ function StubPaymentScreen({
 
   return (
     <div className="aranya" style={{ minHeight: "100vh", background: "var(--bg)" }}>
-      <CheckoutHeader market={market} onMarket={onMarket} />
+      <CheckoutHeader market={market} />
       <div style={{ maxWidth: 520, margin: "0 auto", padding: "80px 40px 120px", textAlign: "center" }}>
         <div style={{ width: 64, height: 64, borderRadius: 999, background: "rgba(180,135,60,.12)", display: "grid", placeItems: "center", margin: "0 auto 22px" }}>
           <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#BA7517" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><rect x="2" y="7" width="20" height="14" rx="2" /><path d="M16 3H8l-2 4h12l-2-4z" /><path d="M2 11h20" /></svg>
@@ -483,14 +492,16 @@ export function CheckoutClient() {
     setRegion(market === "local" ? LOCAL_DEFAULT_DISTRICT : "");
   }, [market]);
 
-  // Fetch server-authoritative totals whenever delivery method, market, or cart changes
+  // Fetch server-authoritative totals whenever delivery method, market, cart or
+  // promo changes — a removed coupon used to leave the discounted total showing
+  // (pre-production audit #37).
   React.useEffect(() => {
     let cancelled = false;
     getCartTotals(deliv.toUpperCase() as "STANDARD" | "EXPRESS", cart.giftWrap)
       .then(({ totals }) => { if (!cancelled) setServerTotals(totals); })
       .catch(() => { /* fall back to client estimates */ });
     return () => { cancelled = true; };
-  }, [deliv, market, cart.count, cart.giftWrap]);
+  }, [deliv, market, cart.count, cart.giftWrap, cart.promo, cart.couponRevision]);
 
   const t = cart.totals;
   const expressFee = CONFIG[market].expressShip; // client estimate until server totals arrive
@@ -575,7 +586,7 @@ export function CheckoutClient() {
   if (payhereIntent) {
     return (
       <div className="aranya" style={{ minHeight: "100vh", background: "var(--bg)" }}>
-        <CheckoutHeader market={market} onMarket={setMarket} />
+        <CheckoutHeader market={market} />
         <PayHereRedirectForm intent={payhereIntent} />
       </div>
     );
@@ -591,7 +602,6 @@ export function CheckoutClient() {
         contactSummary={[email, phone].filter(Boolean).join(" · ")}
         shippingSummary={[firstName, lastName, line1, city, country].filter(Boolean).join(", ")}
         market={market}
-        onMarket={setMarket}
         onPaid={onPaid}
         serverTotals={serverTotals}
       />
@@ -606,7 +616,6 @@ export function CheckoutClient() {
         intent={stubIntent}
         totalLabel={totalLabel}
         market={market}
-        onMarket={setMarket}
         onPaid={onPaid}
       />
     );

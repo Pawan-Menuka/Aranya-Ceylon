@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { decryptOutboxPayload, outboxEnabled } from '../lib/outbox.js';
 import { deliverQueuedEmail } from '../services/email.service.js';
 import { deliverRevalidation } from '../lib/revalidate.js';
+import { writeAuditLog } from '../services/audit.service.js';
 
 const BATCH_SIZE = 2;
 const MAX_ATTEMPTS = 8;
@@ -44,6 +45,26 @@ export function retryDisposition(row: Pick<OutboxMessage, 'kind' | 'attempts' | 
 export function retryDelayMs(attempt: number, random = Math.random): number {
     return Math.floor(Math.min(3600_000, 30_000 * 2 ** Math.min(attempt - 1, 7)) * (0.75 + random() * 0.25));
 }
+// Pre-production audit #39: failures used to leave no trace, so a bad Resend
+// key silently dead-lettered every confirmation email. Log every failure and
+// audit every email that is given up on. Only our own error codes are logged —
+// never the provider's text or the payload, which can hold the recipient.
+const OWN_ERROR_CODE = /^[A-Z][A-Z_]+$/;
+function failureCode(error: unknown): string {
+    return error instanceof Error && OWN_ERROR_CODE.test(error.message) ? error.message : 'DELIVERY_ERROR';
+}
+async function reportFailure(row: OutboxMessage, outcome: 'RETRY' | 'DEAD', reason: string) {
+    const line = `[outbox] ${row.kind} ${row.id} ${outcome === 'DEAD' ? 'DEAD' : 'will retry'} after attempt ${row.attempts}: ${reason}`;
+    if (outcome === 'RETRY') { console.warn(line); return; }
+    console.error(line);
+    if (row.kind !== 'EMAIL') return;
+    try {
+        await writeAuditLog({ event: 'EMAIL_SEND_FAILED', targetType: 'OutboxMessage', targetId: row.id,
+            diff: { reason, attempts: row.attempts } });
+    } catch {
+        console.error(`[outbox] could not record EMAIL_SEND_FAILED for ${row.id}`);
+    }
+}
 async function finish(row: OutboxMessage, data: Prisma.OutboxMessageUpdateManyMutationInput) {
     return prisma.$transaction(tx => tx.outboxMessage.updateMany({ where: { id: row.id, status: 'PROCESSING', leaseToken: row.leaseToken },
         data: { ...data, leaseToken: null, leaseExpiresAt: null } }), { timeout: 5_000, maxWait: 2_000 });
@@ -55,7 +76,7 @@ export async function processOutboxMessage(row: OutboxMessage): Promise<void> {
           AND "leaseExpiresAt" > clock_timestamp() AT TIME ZONE 'UTC'`, { timeout: 5_000, maxWait: 2_000 });
     if (!owned) return;
     const terminal = retryDisposition(row, owned.now);
-    if (terminal) { await finish(row, { status: 'DEAD', lastErrorCode: terminal }); return; }
+    if (terminal) { await finish(row, { status: 'DEAD', lastErrorCode: terminal }); await reportFailure(row, 'DEAD', terminal); return; }
     try {
         if (row.version !== 1) throw new Error('OUTBOX_INVALID_PAYLOAD');
         let payload: Payload;
@@ -81,9 +102,11 @@ export async function processOutboxMessage(row: OutboxMessage): Promise<void> {
     } catch (error) {
         const invalid = error instanceof Error && ['OUTBOX_INVALID_PAYLOAD', 'REVALIDATION_INVALID_PAYLOAD'].includes(error.message);
         const code = retryDisposition(row, new Date());
-        await finish(row, { status: invalid || code || row.attempts >= MAX_ATTEMPTS ? 'DEAD' : 'PENDING',
-            lastErrorCode: invalid ? 'INVALID_PAYLOAD' : code ?? 'DELIVERY_FAILED',
+        const dead = Boolean(invalid || code || row.attempts >= MAX_ATTEMPTS);
+        const lastErrorCode = invalid ? 'INVALID_PAYLOAD' : code ?? 'DELIVERY_FAILED';
+        await finish(row, { status: dead ? 'DEAD' : 'PENDING', lastErrorCode,
             availableAt: new Date(Date.now() + retryDelayMs(row.attempts)) });
+        await reportFailure(row, dead ? 'DEAD' : 'RETRY', `${lastErrorCode} (${failureCode(error)})`);
     }
 }
 export async function runOutboxBatch(): Promise<number> {

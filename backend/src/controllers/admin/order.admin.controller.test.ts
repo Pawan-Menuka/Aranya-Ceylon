@@ -13,6 +13,7 @@ interface OrderRow {
 const state = vi.hoisted(() => ({
     order: { id: 'o1', status: 'PAID', market: 'INTERNATIONAL', paymentIntentId: 'pi_1', items: [] } as OrderRow,
     stripeError: false,
+    stripeErrorCode: undefined as string | undefined,
     transactionError: false,
     transactionCalls: 0,
     stripeCalls: 0,
@@ -50,7 +51,7 @@ vi.mock('../../services/email.service.js', () => ({ sendShippingNotification: vi
 vi.mock('../../services/stripe.service.js', () => ({
     stripe: { refunds: { create: vi.fn(async () => {
         state.stripeCalls += 1;
-        if (state.stripeError) throw new Error('stripe failed');
+        if (state.stripeError) throw Object.assign(new Error('stripe failed'), { code: state.stripeErrorCode });
         return { id: 're_1' };
     }) } },
 }));
@@ -65,6 +66,7 @@ const resDouble = () => responseDouble<Record<string, unknown>>();
 beforeEach(() => {
     vi.clearAllMocks();
     state.stripeError = false;
+    state.stripeErrorCode = undefined;
     state.transactionError = false;
     state.transactionCalls = 0;
     state.stripeCalls = 0;
@@ -115,6 +117,33 @@ describe('admin refunds', () => {
         await refundOrder(requestDouble({ params: { id: 'o1' }, body: {} }), res);
         expect(res.statusCode).toBe(200);
         expect(tx.coupon.update).toHaveBeenCalledWith({ where: { id: 'c1' }, data: { usageCount: { decrement: 1 } } });
+    });
+});
+
+// Pre-production audit #34: an order already refunded in the Stripe Dashboard
+// (or retried after the 24 h idempotency window) could never be reconciled —
+// every Stripe error was a 502, so the order stayed PAID and could be shipped.
+describe('admin refunds — payment already refunded at Stripe', () => {
+    it('records the refund when Stripe reports the charge was already refunded', async () => {
+        state.stripeError = true;
+        state.stripeErrorCode = 'charge_already_refunded';
+        const res = resDouble();
+        await refundOrder(requestDouble({ params: { id: 'o1' }, body: {} }), res);
+
+        expect(res.statusCode).toBe(200);
+        expect(res.body.gatewayStatus).toBe('ALREADY_REFUNDED');
+        expect(tx.order.updateMany).toHaveBeenCalledWith({ where: { id: 'o1', status: { in: ['PAID', 'PROCESSING'] } }, data: { status: 'REFUNDED' } });
+        expect(tx.orderEvent.create).toHaveBeenCalledWith({ data: expect.objectContaining({ note: expect.stringContaining('already refunded') }) });
+        expect(tx.variant.update).toHaveBeenCalled(); // stock still comes back
+    });
+
+    it('still leaves the order untouched for any other Stripe error', async () => {
+        state.stripeError = true;
+        state.stripeErrorCode = 'rate_limit';
+        const res = resDouble();
+        await refundOrder(requestDouble({ params: { id: 'o1' }, body: {} }), res);
+        expect(res.statusCode).toBe(502);
+        expect(state.transactionCalls).toBe(0);
     });
 });
 

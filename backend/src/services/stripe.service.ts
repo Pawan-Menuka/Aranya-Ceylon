@@ -18,7 +18,10 @@ export async function createPaymentIntent(
         amount: amountInCents,
         currency: currency.toLowerCase(),
         metadata,
-        automatic_payment_methods: { enabled: true },
+        // The storefront confirms in place (redirect: 'if_required', no
+        // return_url), so a redirect-based method would fail at the last step
+        // (pre-production audit #38). Cards and wallets complete in place.
+        automatic_payment_methods: { enabled: true, allow_redirects: 'never' },
     });
 }
 

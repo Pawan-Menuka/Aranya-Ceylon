@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { loadStripe } from "@stripe/stripe-js/pure";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
 import { pollOrderPaid, type StripeIntent } from "@/lib/api/checkout";
+import { useCart } from "@/components/CartContext";
 
 function StripePayForm({ orderId, totalLabel, onPaid, onError }: {
   orderId: string;
@@ -15,6 +16,7 @@ function StripePayForm({ orderId, totalLabel, onPaid, onError }: {
   const stripe = useStripe();
   const elements = useElements();
   const router = useRouter();
+  const cart = useCart();
   const [paying, setPaying] = React.useState(false);
   const work = React.useRef<AbortController | null>(null);
 
@@ -38,6 +40,10 @@ function StripePayForm({ orderId, totalLabel, onPaid, onError }: {
         return;
       }
       submitted = true;
+      // Stripe has taken the payment. Empty the basket now rather than when
+      // the webhook lands, so the paid items can't be paid for twice
+      // (pre-production audit #36). The order keeps its own copy of them.
+      cart.clear();
       const paid = await pollOrderPaid(orderId, 12, 1500, { signal: controller.signal });
       if (controller.signal.aborted) return;
       if (paid) onPaid();

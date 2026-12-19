@@ -231,6 +231,9 @@ export async function createIntent(req: Request, res: Response) {
                     couponId,
                     shippingAddress: {                   // JSON snapshot — never mutated after creation
                         ...shippingAddress,
+                        // Kept so fulfilment can reach the customer — it was
+                        // only ever sent to PayHere (pre-production audit #4).
+                        ...(customerPhone ? { phone: customerPhone } : {}),
                         ...(giftWrap ? { giftWrap: true } : {}),
                         ...(giftNote ? { giftNote } : {}),
                     },
@@ -376,6 +379,10 @@ export async function createIntent(req: Request, res: Response) {
         clientSecret: paymentIntent.client_secret,
         // Required at boot whenever PAYMENTS_MODE=live (config/env.ts).
         publishableKey: process.env.STRIPE_PUBLISHABLE_KEY ?? '',
+        // What Stripe will actually charge, so the Pay button shows exactly
+        // that rather than a client-side recomputation (audit #37).
+        amount: paymentIntent.amount,
+        currency: currency.toUpperCase(),
     });
 }
 

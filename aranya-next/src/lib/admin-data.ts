@@ -24,6 +24,8 @@ interface OrderItem {
   weight: string;
   qty: number;
   priceUsd: number;
+  /** Unit price in the order's own currency (live orders only). */
+  price?: number;
   color: string;
 }
 export interface AdminOrder {
@@ -46,6 +48,13 @@ export interface AdminOrder {
   coupon: string | null;
   tracking: string | null;
   timeline?: Array<{ status: string; note: string; date: Date }>;
+  // Live orders only (pre-production audit #4): amounts in the order's own
+  // currency, so an LKR order is not shown converted to dollars, plus the full
+  // delivery details fulfilment needs.
+  currency?: "USD" | "LKR";
+  native?: { subtotal: number; gift?: number; shipping: number; discount: number; total: number };
+  shipTo?: { name: string; lines: string[]; phone?: string };
+  gift?: { wrap: boolean; note?: string };
 }
 interface TopProduct {
   name: string;
