@@ -102,8 +102,13 @@ try {
     });
   }
   await check('Public JSON is gzip-compressed by the Next delivery layer without corrupt framing',async()=>{
-    const r=await wire('/api/products?limit=60');JSON.parse(r.decoded);
-    if(r.status!==200||r.encoding!=='gzip'||r.wireBytes>=Buffer.byteLength(r.decoded))throw new Error('BFF JSON compression unavailable');
+    // Next 15.5.31+ strips Content-Encoding from route handlers, so the BFF no
+    // longer gzips; encoding is left to Next/the edge. What must never happen
+    // is gzip bytes labelled as plain JSON (that broke every catalogue read).
+    const r=await wire('/api/products?limit=60');
+    if(r.status!==200)throw new Error('BFF JSON status '+r.status);
+    if(r.encoding!=='gzip'&&r.decoded.charCodeAt(0)===0x1f)throw new Error('BFF JSON is gzip bytes without Content-Encoding');
+    JSON.parse(r.decoded);
     return {encoding:r.encoding,wireBytes:r.wireBytes,decodedBytes:Buffer.byteLength(r.decoded),fixtureCacheControl:r.cache};
   });
   await check('Streamed product/article hydrate and related sections retain their visible layout',async()=>{

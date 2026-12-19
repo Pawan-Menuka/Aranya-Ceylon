@@ -1,7 +1,3 @@
-import { gzip } from "node:zlib";
-import { promisify } from "node:util";
-
-const compress = promisify(gzip);
 const PUBLIC_GET = /^\/(?:products|blog|recipes|gifts)(?:\/[a-z0-9-]+)?$|^\/categories$/;
 
 export function acceptsGzip(header: string | null): boolean {
@@ -43,13 +39,14 @@ export async function compressPublicResponse(
     return body;
   }
   if (!acceptsGzip(request.acceptEncoding)) return body;
-  const compressed = await compress(new Uint8Array(body));
-  headers.set("content-encoding", "gzip");
-  headers.delete("content-length");
-  // Compression changes representation bytes; preserve conditional comparison
-  // semantics by weakening any upstream strong validator.
+  // Next 15.5.31+ strips Content-Encoding from route-handler responses
+  // (send-response.ts FORBIDDEN_HEADERS) but still sends our bytes, so
+  // gzipping here shipped gzip labelled as plain JSON. Next's own response
+  // compression encodes this body once, with the right header. We keep the
+  // negotiation metadata: Vary above and a weak validator, because the
+  // encoded bytes differ from the upstream representation.
   weakenEtag(headers);
-  return new Uint8Array(compressed).buffer;
+  return body;
 }
 
 function weakenEtag(headers: Headers): void {

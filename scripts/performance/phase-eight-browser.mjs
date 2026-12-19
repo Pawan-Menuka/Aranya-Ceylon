@@ -24,6 +24,9 @@ for (const port of [3101, 4101]) await new Promise((resolve, reject) => {
   const probe = net.createServer(); probe.once('error', reject); probe.listen(port, '127.0.0.1', () => probe.close(resolve));
 });
 fs.mkdirSync(output, { recursive: true });
+// The backend refuses to load without an explicit NODE_ENV (pre-production
+// audit #29). These in-process middleware checks used its old implicit default.
+if (!process.env.NODE_ENV) process.env.NODE_ENV = 'development';
 const req = createRequire(path.resolve('backend/package.json'));
 const { register } = await import(pathToFileURL(req.resolve('tsx/cjs/api')).href);
 // One module namespace is essential: the verifier and limiter must share the

@@ -1,4 +1,3 @@
-import { gunzipSync } from "node:zlib";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { acceptsGzip, compressPublicResponse } from "../../aranya-next/src/lib/api/public-compression.server";
@@ -8,18 +7,20 @@ const body = () => new TextEncoder().encode(text).buffer;
 const headers = () => new Headers({ "content-type": "application/json; charset=utf-8", "cache-control": "private, no-cache", vary: "Cookie, Authorization", etag: '"fixture"' });
 afterEach(() => { vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 
-describe("bounded public BFF gzip delivery", () => {
+describe("bounded public BFF delivery (encoding left to Next and the edge)", () => {
   it("negotiates gzip explicitly and respects gzip q=0 even when wildcard permits other encodings", () => {
     for (const value of ["gzip", "br, gzip;q=0.5", "*;q=0.8", "GZip; Q=1"]) expect(acceptsGzip(value)).toBe(true);
     for (const value of [null, "br", "gzip;q=0", "gzip;q=0, *;q=1", "gzip;q=invalid", "gzip;q=2", "*;q=0"]) expect(acceptsGzip(value)).toBe(false);
   });
 
-  it("round trips public JSON and retains private cache semantics, market Vary and weak conditional validators", async () => {
-    const responseHeaders = headers();
-    const compressed = await compressPublicResponse(body(), responseHeaders, { method: "GET", path: "/products", acceptEncoding: "gzip" }, 200, false);
-    expect(compressed.byteLength).toBeLessThan(body().byteLength);
-    expect(gunzipSync(Buffer.from(compressed)).toString()).toBe(text);
-    expect(responseHeaders.get("content-encoding")).toBe("gzip");
+  // Next 15.5.31+ drops Content-Encoding from route-handler responses but
+  // still sends the bytes, so the BFF must never encode them itself: a gzip
+  // body would reach the browser labelled as plain JSON.
+  it("never encodes public JSON itself and retains private cache semantics, market Vary and weak conditional validators", async () => {
+    const responseHeaders = headers(); const input = body();
+    const output = await compressPublicResponse(input, responseHeaders, { method: "GET", path: "/products", acceptEncoding: "gzip" }, 200, false);
+    expect(new TextDecoder().decode(output)).toBe(text);
+    expect(responseHeaders.has("content-encoding")).toBe(false);
     expect(responseHeaders.get("cache-control")).toBe("private, no-cache");
     expect(responseHeaders.get("vary")).toBe("Cookie, Authorization, Accept-Encoding");
     expect(responseHeaders.get("etag")).toBe('W/"fixture"');
@@ -59,14 +60,14 @@ describe("bounded public BFF gzip delivery", () => {
     expect(response.headers.getSetCookie()).toEqual(["refresh=next; Path=/api/auth; HttpOnly", "guestCartToken=next; Path=/; HttpOnly"]);
   });
 
-  it("compresses an already-decoded upstream body once and removes its obsolete wire framing", async () => {
+  it("relays an already-decoded upstream body as plain bytes and removes its obsolete wire framing", async () => {
     const upstreamHeaders = headers(); upstreamHeaders.set("content-encoding", "br"); upstreamHeaders.set("content-length", "7");
     vi.stubGlobal("fetch", vi.fn(async () => new Response(text, { headers: upstreamHeaders })));
     const { GET } = await import("../../aranya-next/src/app/api/[...path]/route");
     const response = await GET(new NextRequest("http://localhost/api/products", { headers: { "accept-encoding": "gzip" } }), { params: { path: ["products"] } });
-    expect(response.headers.get("content-encoding")).toBe("gzip");
+    expect(response.headers.has("content-encoding")).toBe(false);
     expect(response.headers.has("content-length")).toBe(false);
-    expect(gunzipSync(Buffer.from(await response.arrayBuffer())).toString()).toBe(text);
+    expect(await response.text()).toBe(text);
   });
 
   it("retains market and encoding Vary plus a weak validator on bodyless 304 responses without Content-Type", async () => {
