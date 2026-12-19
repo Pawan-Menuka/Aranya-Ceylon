@@ -13,6 +13,7 @@
 import 'dotenv/config';
 import { Pool } from 'pg';
 import { createId } from '@paralleldrive/cuid2';
+import { assertSeedTarget } from './seed-guard';
 
 // Use DIRECT_URL (no pgbouncer hint, plain Postgres endpoint).
 // Strip sslmode from the URL and pass SSL config programmatically so the new
@@ -172,6 +173,7 @@ const CATALOG = [
 // ── Main ─────────────────────────────────────────────────────────────────────
 
 async function main() {
+    assertSeedTarget('seed-catalog', baseUrl);
     console.log('🌿 Seeding catalog products…\n');
     await q('SELECT 1');   // warm-up so Neon wakes before real queries
     console.log('✅ DB connected');

@@ -143,16 +143,73 @@ New findings from the Wave 2 test gate (Low; added to the backlog, not fixed in 
 
 ## Wave 3 — Sign-in, accounts and admin access
 
+> Owner decisions (2026-12-19):
+> - **#41:** add the sign-in code step and one small "Account security" admin screen to turn 2FA on and off. It shows the setup key, the otpauth link and the recovery codes; no new libraries; existing styles reused.
+> - **#42:** a promote-by-email script that makes an existing verified account SUPERADMIN. No password on the command line or in env; audited; run once per superadmin (ideally two).
+>
+> Work happens on branch `claude/wave3-auth-admin`, off `Develop` after #195 was merged.
+
 | # | Severity | File:line | Finding | Fix approach | Status |
 |---|---|---|---|---|---|
-| 40 | High | `components/AuthContext.tsx:106`; `components/account/AccountClient.tsx:15` | **Sign-in errors are never shown on `/account`** — `signIn` sets global `loading`, the gate unmounts and remounts blank: wrong password, unverified, 2FA-required, 429 and 500 all look like "nothing happened". Reproduced live (W2). | Local `submitting` state in the gate; keep the gate mounted. No visual change. | pending |
-| 41 | High | `aranya-next/src/components/admin/AdminGate.tsx:14,66-73` | **Console sign-in has no 2FA code field** (confirmed live) — any admin who enrols is locked out; enrol/disable/reset have no screens (F1, F2). | Add the code step on `TWO_FACTOR_REQUIRED`; add setup/disable screens. (Sign-off.) | pending |
-| 42 | Medium | `backend/prisma/seed.ts:359-368`; `admin.routes.ts:64-69` | **No way to create the first SUPERADMIN** — user management and 2FA reset unreachable at launch without hand SQL (A8, C, G). | Owner decision: seed/CLI command that creates SUPERADMIN(s) — ideally two. | decision |
-| 43 | Medium | `backend/src/controllers/two-factor.controller.ts`; user admin controller | 2FA setup/enable need no password; role change / suspend / reset-2FA need no step-up — one stolen 15-min token can enrol the attacker's authenticator or promote their own account (A1, A2). | Require password (+ code when enabled) on these routes. | pending |
-| 44 | Medium | `backend/src/middleware/rateLimit.ts` (`loginLimiter`) | Password and TOTP guessing limited per IP only — no per-account lockout or delay (A3). | Per-email counter with exponential delay. | pending |
-| 45 | Medium | `backend/prisma/seed.ts:343-369`; `seed-catalog.ts`, `seed-gifts.ts`, `seed-recipes.ts` | Seeding prod from a dev machine creates the admin with the **public** password `dev-only-admin-change-me` (re-running can't fix it); seed scripts re-activate archived products, reset gift stock to 999, add demo products with ORGANIC/FAIR_TRADE claims. (Dev DB admin password verified **not** default.) | Guard seeds on the target DB (explicit `--allow-prod` + confirm); never default a password. | pending |
-| 46 | High | `aranya-next/src/components/admin/AdminProducts.tsx:58-62` | **DRAFT products show as Active + Visible, and the next save publishes them**; gift-set backing products `gift-<slug>` appear as editable products, so one edit puts a gift box in the catalogue (F7, F22 — code verified). | Map DRAFT → Draft, `visible = status === 'ACTIVE'`; hide `gift-*` backing products from the list. | pending |
-| 47 | Medium | `SignedOutGate.tsx:104`, admin `makeError` | Validation errors show only "Validation failed" — the API's per-field messages (e.g. the 4 password rules) are dropped, on register and every admin form (W3, F16). | Surface `errors[].message`. | pending |
+| 40 | High | `components/AuthContext.tsx:106`; `components/account/AccountClient.tsx:15` | **Sign-in errors are never shown on `/account`** — `signIn` sets global `loading`, the gate unmounts and remounts blank: wrong password, unverified, 2FA-required, 429 and 500 all look like "nothing happened". Reproduced live (W2). | Local `submitting` state in the gate; keep the gate mounted. No visual change. | done: the account gate stays mounted during sign-in (`AccountClient.tsx`), so its error now shows; verified live |
+| 41 | High | `aranya-next/src/components/admin/AdminGate.tsx:14,66-73` | **Console sign-in has no 2FA code field** (confirmed live) — any admin who enrols is locked out; enrol/disable/reset have no screens (F1, F2). | Add the code step on `TWO_FACTOR_REQUIRED`; add setup/disable screens. (Sign-off.) | done: the console sign-in asks for a 6-digit or recovery code on `TWO_FACTOR_REQUIRED` and keeps its state (`AdminGate.tsx`, `AdminApp.tsx`); new Account → Security screen to turn 2FA on/off (`AdminSecurity.tsx`); full cycle verified live |
+| 42 | Medium | `backend/prisma/seed.ts:359-368`; `admin.routes.ts:64-69` | **No way to create the first SUPERADMIN** — user management and 2FA reset unreachable at launch without hand SQL (A8, C, G). | Owner decision: seed/CLI command that creates SUPERADMIN(s) — ideally two. | done: `promote-superadmin` script (`backend/src/scripts/promote-superadmin.ts`). **Owner action before launch:** register, then run it for two people (see the Wave 3 result below) |
+| 43 | Medium | `backend/src/controllers/two-factor.controller.ts`; user admin controller | 2FA setup/enable need no password; role change / suspend / reset-2FA need no step-up — one stolen 15-min token can enrol the attacker's authenticator or promote their own account (A1, A2). | Require password (+ code when enabled) on these routes. | done: `requireStepUp` (password, plus a code when 2FA is on) on 2FA setup and on role change, suspend, unsuspend and reset-2FA; verified live |
+| 44 | Medium | `backend/src/middleware/rateLimit.ts` (`loginLimiter`) | Password and TOTP guessing limited per IP only — no per-account lockout or delay (A3). | Per-email counter with exponential delay. | done: per-account brake (5 free failures, then 30 s doubling to 15 min) on sign-in, step-up and 2FA disable (`services/account-throttle.ts`); verified live |
+| 45 | Medium | `backend/prisma/seed.ts:343-369`; `seed-catalog.ts`, `seed-gifts.ts`, `seed-recipes.ts` | Seeding prod from a dev machine creates the admin with the **public** password `dev-only-admin-change-me` (re-running can't fix it); seed scripts re-activate archived products, reset gift stock to 999, add demo products with ORGANIC/FAIR_TRADE claims. (Dev DB admin password verified **not** default.) | Guard seeds on the target DB (explicit `--allow-prod` + confirm); never default a password. | done: every seed refuses a non-local database unless `SEED_CONFIRM_HOST` names it (`prisma/seed-guard.ts`); the default admin password is only used for a local database |
+| 46 | High | `aranya-next/src/components/admin/AdminProducts.tsx:58-62` | **DRAFT products show as Active + Visible, and the next save publishes them**; gift-set backing products `gift-<slug>` appear as editable products, so one edit puts a gift box in the catalogue (F7, F22 — code verified). | Map DRAFT → Draft, `visible = status === 'ACTIVE'`; hide `gift-*` backing products from the list. | done: DRAFT shows as Draft and stays a draft on save; `gift-*` backing products are excluded from both admin product lists; verified live |
+| 47 | Medium | `SignedOutGate.tsx:104`, admin `makeError` | Validation errors show only "Validation failed" — the API's per-field messages (e.g. the 4 password rules) are dropped, on register and every admin form (W3, F16). | Surface `errors[].message`. | done: `makeError` shows the API's per-field messages; verified live on register |
+
+**Wave 3 result (2026-12-19, branch `claude/wave3-auth-admin`, off `Develop`):** all 8 findings fixed in code.
+
+Owner actions before launch:
+- **#42, create the SUPERADMINs.** Each person registers on the site and verifies their email. Then, on the API host, run once per person (two people, so one can always reset the other's 2FA):
+  - `node dist/scripts/promote-superadmin.js you@example.com`
+  - Locally: `pnpm --filter @aranya/backend promote-superadmin you@example.com`
+  - It asks you to type the email again (`--yes` skips this), ends that account's sessions, and writes a `USER_ROLE_CHANGE` audit row. No password is passed.
+- **#41, turn on 2FA.** Each admin then opens Security in the console and turns on two-step verification. This needs `TWO_FACTOR_ENCRYPTION_KEY` (32 random bytes, base64) set on the API host; without it the screen reports that 2FA is unavailable.
+- **#45, seeding a remote database.** Seeds now refuse any non-local database. To seed one on purpose, set `SEED_CONFIRM_HOST=<that host>`. Seeding the admin there also needs `SEED_ADMIN_PASSWORD`.
+
+Design notes:
+- **The lockout (#44) lives in memory**, like the existing per-IP limiters. That is correct for one API instance. Running several instances would need a shared store for both (backlog).
+- **The step-up (#43) takes the password in the request body.** It is removed from the body before the controller runs, so it can't reach logs or audit diffs.
+
+**Wave 3 test gate: PASSED. All 8 local checks ran; none skipped. Check 9 (PR CI) is recorded below once it has run.**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `pnpm test:unit` | ✅ 701/701 (+11 new: step-up, account throttle, login lockout, promote script) |
+| 2 | Storefront/BFF regression suite | ✅ 240/240 (+2 new: field-level API errors) |
+| 3 | `pnpm test:integration` (disposable local PostgreSQL 18.4, all migrations applied) | ✅ 20/20 |
+| 4 | `pnpm test:e2e` (Playwright checkout) | ✅ 4/4 |
+| 5 | `pnpm typecheck`, `pnpm lint` | ✅ clean. The backend typecheck caught a step-up bug on its first run: recovery codes were not selected, so they could never have matched. Fixed before the gate. |
+| 6 | Production builds: shared, backend, storefront | ✅ all pass; the backend build ships `dist/scripts/promote-superadmin.js` |
+| 7 | `pnpm audit --audit-level=critical --prod` (CI gate) | ✅ exit 0 (no dependency changes in this wave) |
+| 8 | Live checks in the running app | ✅ see below |
+
+Live checks, on a backend given a throwaway `TWO_FACTOR_ENCRYPTION_KEY` for the test only:
+- **#42 promote script, run against the dev database:**
+  - A mismatched confirmation was refused with nothing changed.
+  - `--yes` promoted a freshly registered test account and wrote the audit row.
+  - A second run was a no-op.
+  - An unknown email was refused.
+- **#43 step-up, through the API:**
+  - `POST /auth/2fa/setup`: with no password, 400 `STEP_UP_REQUIRED`; with a wrong one, 401; with the right one, 200.
+  - `PATCH /admin/users/:id/role`: with no password, 400. With the right password and an unknown user, 404, which shows the step-up passed and the controller ran.
+- **#44 lockout, on a made-up email:** five 401s, then 429 `ACCOUNT_THROTTLED` with `Retry-After`. This was on a fresh backend, before the per-IP limit.
+- **#41, the full 2FA cycle in the console:**
+  - Security screen: Off → "Turn on" → a wrong password showed an inline error → the right password showed the setup key and the "Open in authenticator app" link.
+  - The current code turned 2FA on and showed 10 recovery codes once.
+  - After signing out, sign-in asked for the code. A wrong code said "That code is not valid", not "Invalid email or password", and the gate kept its state.
+  - The right code entered the console.
+  - 2FA was then turned off with the password and a lower-cased recovery code.
+- **#46 products:**
+  - No `gift-*` rows in either admin product list (API and UI, 15 products).
+  - A product switched to DRAFT for the test showed the Draft pill. It was then restored to ARCHIVED.
+- **#40:** a failed sign-in on `/account` now shows its message, and the typed email and password stay.
+- **#47:** registering with `abcdefgh` lists the three broken password rules instead of "Validation failed".
+- **Cleanup:** the test 2FA was turned off, and the temporary launch entry with the throwaway key was removed. The test accounts `audit+2fa@example.com` (SUPERADMIN) and `audit+1@example.com` stay until the end-of-audit cleanup.
+
 
 ## Wave 4 — Customer-facing breakage (things that look broken or fake)
 

@@ -49,6 +49,7 @@ import { register, forgotPassword, resetPassword, login } from './auth.controlle
 import { hash, verify } from '@node-rs/bcrypt';
 import { verifySecondFactor } from '../services/two-factor.service.js';
 import { SecretBoxUnavailableError } from '../lib/secret-box.js';
+import { resetAccountThrottle } from '../services/account-throttle.js';
 import { registerSchema, loginSchema, checkoutSchema } from '@aranya/shared';
 
 // Minimal Express res double that captures status + json body.
@@ -309,5 +310,28 @@ describe('email normalisation', () => {
             shippingAddress: { firstName: 'A', lastName: 'B', line1: 'x'.repeat(201), city: 'C', country: 'US' },
             shippingMethod: 'STANDARD',
         }).success).toBe(false);
+    });
+});
+
+// Pre-production audit #44: password guessing is braked per account, not just per IP.
+describe('login — per-account throttle', () => {
+    it('blocks an account after five failures, before even looking it up, and answers unknown emails the same way', async () => {
+        resetAccountThrottle();
+        const attempt = async (email: string) => {
+            const res = mockRes();
+            await login(requestDouble({ body: { email, password: 'guess' } }), res);
+            return res;
+        };
+        for (let i = 0; i < 5; i++) expect((await attempt('nobody@example.com')).statusCode).toBe(401);
+        let lookups = 0;
+        store.findUniqueImpl = async () => { lookups += 1; return null; };
+        const blocked = await attempt('NOBODY@example.com');
+        expect(blocked.statusCode).toBe(429);
+        expect(blocked.body).toMatchObject({ code: 'ACCOUNT_THROTTLED' });
+        expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
+        expect(lookups).toBe(0);
+        // Another account is unaffected.
+        expect((await attempt('someone-else@example.com')).statusCode).toBe(401);
+        resetAccountThrottle();
     });
 });

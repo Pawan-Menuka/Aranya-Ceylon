@@ -3,6 +3,7 @@ import { Router } from 'express';
 import { requireAuth, requireRole } from '../middleware/authenticate.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
 import { adminLimiter } from '../middleware/rateLimit.js';
+import { requireStepUp } from '../middleware/stepUp.js';
 import * as orderAdmin from '../controllers/admin/order.admin.controller.js';
 import * as blogAdmin from '../controllers/admin/blog.admin.controller.js';
 import * as recipeAdmin from '../controllers/admin/recipe.admin.controller.js';
@@ -63,10 +64,12 @@ router.patch('/reviews/:id', asyncHandler(reviewAdmin.moderateReview));
 
 // --- Users (SUPERADMIN only) ---
 router.get('/users', requireRole('SUPERADMIN'), asyncHandler(userAdmin.listUsers));
-router.patch('/users/:id/role', requireRole('SUPERADMIN'), asyncHandler(userAdmin.changeUserRole));
-router.post('/users/:id/suspend', requireRole('SUPERADMIN'), asyncHandler(userAdmin.suspendUser));
-router.post('/users/:id/unsuspend', requireRole('SUPERADMIN'), asyncHandler(userAdmin.unsuspendUser));
-router.post('/users/:id/reset-2fa', requireRole('SUPERADMIN'), asyncHandler(userAdmin.resetTwoFactor));
+// Account-changing actions re-confirm the acting SUPERADMIN (audit #43).
+const stepUp = asyncHandler(requireStepUp);
+router.patch('/users/:id/role', requireRole('SUPERADMIN'), stepUp, asyncHandler(userAdmin.changeUserRole));
+router.post('/users/:id/suspend', requireRole('SUPERADMIN'), stepUp, asyncHandler(userAdmin.suspendUser));
+router.post('/users/:id/unsuspend', requireRole('SUPERADMIN'), stepUp, asyncHandler(userAdmin.unsuspendUser));
+router.post('/users/:id/reset-2fa', requireRole('SUPERADMIN'), stepUp, asyncHandler(userAdmin.resetTwoFactor));
 
 // --- Products ---
 router.get('/products', asyncHandler(productController.adminListProducts));

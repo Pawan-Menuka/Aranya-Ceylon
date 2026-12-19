@@ -9,6 +9,7 @@ import { ADMIN } from "@/lib/admin-data";
 import { DEMO_MODE } from "@/lib/demo";
 import { SessionRetry } from "../SessionRetry";
 import { getDashboard, type DashboardData } from "@/lib/api/admin";
+import type { SecondFactor } from "@/lib/api/auth";
 
 // Only one of these seven sections is ever visible at a time (the hash
 // router below renders exactly one per `route`), but they were all imported
@@ -25,13 +26,14 @@ const AdminBlog = dynamic(() => import("./AdminBlog").then((m) => m.AdminBlog));
 const AdminRecipes = dynamic(() => import("./AdminRecipes").then((m) => m.AdminRecipes));
 const AdminGifts = dynamic(() => import("./AdminGifts").then((m) => m.AdminGifts));
 const AdminAudit = dynamic(() => import("./AdminAudit").then((m) => m.AdminAudit));
+const AdminSecurity = dynamic(() => import("./AdminSecurity").then((m) => m.AdminSecurity));
 
 // Aranya Ceylon — ADMIN app: role gate + hash router (ported from Admin.html).
 // Standalone full-screen shell (no storefront navbar/footer). Reuses the root
 // session; offline it falls back to a local demo session granted by the gate.
 
 
-const VALID_ROUTES = ["dashboard", "orders", "products", "blog", "recipes", "gifts", "audit"];
+const VALID_ROUTES = ["dashboard", "orders", "products", "blog", "recipes", "gifts", "audit", "security"];
 
 function BootSplash() {
   return (
@@ -52,6 +54,10 @@ function AdminConsole() {
   // (offline / the storefront demo signs in as CUSTOMER, not ADMIN).
   const [demoAdmin, setDemoAdmin] = React.useState<{ name: string; email: string } | null>(null);
   const [gateError, setGateError] = React.useState<string | null>(null);
+  // signIn flips the shared `loading` flag; without this the gate would be swapped
+  // for the boot splash mid-attempt and lose what was typed, including the
+  // two-factor step (same cause as audit #40 on the account page).
+  const [signingIn, setSigningIn] = React.useState(false);
 
   const isRealAdmin = !!user && (user.role === "ADMIN" || user.role === "SUPERADMIN");
   const authed = isRealAdmin || !!demoAdmin;
@@ -89,10 +95,12 @@ function AdminConsole() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const onEnter = React.useCallback(async (email: string, password: string) => {
+  // Resolves "code" when the account has two-factor on and needs a code (audit #41).
+  const onEnter = React.useCallback(async (email: string, password: string, second?: SecondFactor): Promise<"code" | void> => {
     setGateError(null);
+    setSigningIn(true);
     try {
-      const { user: signedInUser, demo: isDemo } = await signIn(email, password);
+      const { user: signedInUser, demo: isDemo } = await signIn(email, password, second);
       if (isDemo) {
         // Backend unreachable. Only grant a local demo admin session when demo
         // mode is explicitly enabled — otherwise anyone could enter the console
@@ -112,9 +120,15 @@ function AdminConsole() {
       // Only a 401 means bad credentials. Rate limiting, an unverified email or
       // a server error used to be reported as a wrong password too.
       const status = (error as { status?: number })?.status;
-      setGateError(status === 401
-        ? "Invalid email or password."
-        : (error as Error)?.message || "Sign-in failed. Please try again.");
+      const code = ((error as { payload?: { code?: unknown } })?.payload?.code) as string | undefined;
+      if (code === "TWO_FACTOR_REQUIRED") return "code";
+      setGateError(code === "INVALID_TWO_FACTOR_CODE"
+        ? "That code is not valid. Check your authenticator app and try again."
+        : status === 401
+          ? "Invalid email or password."
+          : (error as Error)?.message || "Sign-in failed. Please try again.");
+    } finally {
+      setSigningIn(false);
     }
   }, [signIn, signOut]);
 
@@ -124,7 +138,7 @@ function AdminConsole() {
     window.location.hash = "";
   }, [signOut]);
 
-  if (loading) return <BootSplash />;
+  if (loading && !signingIn) return <BootSplash />;
   if (sessionError) return <SessionRetry />;
   if (!authed) return <AdminGate onEnter={onEnter} error={gateError} />;
 
@@ -145,6 +159,7 @@ function AdminConsole() {
       {route === "recipes" && <AdminRecipes />}
       {route === "gifts" && <AdminGifts />}
       {route === "audit" && <AdminAudit />}
+      {route === "security" && <AdminSecurity demo={!isRealAdmin} />}
     </AdminShell>
   );
 }

@@ -32,6 +32,8 @@ describe('bounded admin and public search contracts', () => {
         expect(queries.total.values).toContain('Rare');
         expect(queries.counts.values).not.toContain('Rare');
         expect(queries.counts.values).toContain('SKU-625');
+        // Gift-set backing products never appear in the product list, totals or counts (audit #46).
+        for (const q of [queries.page, queries.total, queries.counts]) expect(q.text).toContain(`NOT EXISTS (SELECT 1 FROM "GiftSet" g WHERE p.slug = 'gift-' || g.slug)`);
         const cursor = encodePageCursor({ id: 'p625', keys: ['1234'] }, queries.scope);
         expect(() => buildAdminQueries('products', { ...f, cursor, category: 'Other' }, 10)).toThrow(/cursor/);
         expect(() => buildAdminQueries('products', { ...f, cursor }, 11)).toThrow(/cursor/);

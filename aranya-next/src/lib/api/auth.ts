@@ -13,15 +13,19 @@ export interface AuthUser {
   verified?: boolean;
   phone?: string | null;
   newsletterOptIn?: boolean;
+  twoFactorEnabled?: boolean;
 }
+
+/** An admin's second factor: a 6-digit authenticator code, or a one-time recovery code. */
+export interface SecondFactor { totpCode?: string; recoveryCode?: string }
 
 interface AuthResponse {
   accessToken: string;
   user: AuthUser;
 }
 
-export async function login(email: string, password: string): Promise<AuthUser> {
-  const data = await apiFetch<AuthResponse>("/auth/login", { method: "POST", body: { email, password } });
+export async function login(email: string, password: string, second: SecondFactor = {}): Promise<AuthUser> {
+  const data = await apiFetch<AuthResponse>("/auth/login", { method: "POST", body: { email, password, ...second } });
   if (data.accessToken) setAccessToken(data.accessToken);
   return data.user;
 }
@@ -120,4 +124,17 @@ export function updateAddress(id: string, input: Partial<Omit<SavedAddress, "id"
 
 export function deleteAddress(id: string): Promise<{ ok: boolean }> {
   return apiFetch(`/auth/me/addresses/${encodeURIComponent(id)}`, { method: "DELETE", auth: true });
+}
+
+// Admin two-factor (audit #41). Starting setup reveals a new secret, so it
+// re-confirms the password (and the current code, if two-factor is already on).
+export interface TwoFactorSetup { secret: string; otpauthUri: string }
+export async function startTwoFactorSetup(password: string, second: SecondFactor = {}): Promise<TwoFactorSetup> {
+  return apiFetch("/auth/2fa/setup", { method: "POST", body: { password, ...second }, auth: true });
+}
+export async function confirmTwoFactor(code: string): Promise<{ recoveryCodes: string[] }> {
+  return apiFetch("/auth/2fa/enable", { method: "POST", body: { code }, auth: true });
+}
+export async function turnOffTwoFactor(password: string, second: SecondFactor): Promise<void> {
+  await apiFetch("/auth/2fa/disable", { method: "POST", body: { password, ...second }, auth: true });
 }

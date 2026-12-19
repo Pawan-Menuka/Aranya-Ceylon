@@ -11,8 +11,15 @@ import { SessionRetry } from "../SessionRetry";
 // signed-in dashboard doesn't flash the gate on reload.
 export function AccountClient() {
   const { user, loading, sessionError } = useAuth();
+  // Signing in also sets the shared `loading` flag. Once the sign-in form is on
+  // screen it must stay mounted through that, or its error message (wrong
+  // password, unverified email, 2FA, rate limit) vanishes with it (audit #40).
+  const [gateOnScreen, setGateOnScreen] = React.useState(false);
+  React.useEffect(() => {
+    if (!loading) setGateOnScreen(!user && !sessionError);
+  }, [loading, user, sessionError]);
 
-  if (loading) {
+  if (loading && !(gateOnScreen && !user)) {
     return (
       <div style={{ paddingTop: 96, background: "var(--bg)", minHeight: "100vh" }}>
         <div style={{ maxWidth: 1180, margin: "0 auto", padding: "120px 40px", textAlign: "center" }}>
