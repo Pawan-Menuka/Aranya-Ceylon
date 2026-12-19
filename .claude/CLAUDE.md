@@ -37,5 +37,6 @@ Ceylon tea / spice e-commerce storefront managed as a single pnpm workspace.
   6. Production builds: `pnpm --filter @aranya/shared build`, `pnpm build:backend`, `pnpm --filter aranya-ceylon-storefront build`.
   7. `pnpm audit --audit-level=critical --prod`: the same security gate CI runs.
   8. A live check of each changed behaviour in the running app with the preview tooling: the API, the storefront, and admin where touched.
+  9. After pushing, every check on the wave's pull request must pass, including the Performance smoke workflow. It runs browser checks against a production `next start` build, which checks 1–8 don't cover: it caught a Wave 1 regression that every local check passed.
 - Verify frontend changes yourself with the preview tooling (launch.json `frontend`) — never ask the user to check manually.
 - The user's own dev server runs from `D:\GitHub\Aranya-Ceylon`, not the Claude worktree: your changes are invisible to them until merged/pulled. Say so when they ask why something "didn't change".

@@ -73,6 +73,13 @@ Live checks:
 - Local dev boots normally.
 - A real `PATCH /admin/orders/:id` response carries `user {id,name,email}` only, with no secret fields.
 
+**Wave 1 CI after pushing (PR #194): the Performance smoke job failed, and the failures were fixed in commit `2a0bfca`.**
+- **Next 15.5.31 breaks the BFF's own gzip.** It drops `Content-Encoding` from route-handler responses but still sends the body. The BFF's gzip therefore reached browsers as gzip bytes labelled as plain JSON, and every public catalogue read failed to parse under `next start`. Reproduced on a local production build. The Dependabot runs on Develop had been failing the same way since 4 Dec.
+  - Fix: the BFF relays plain bytes and keeps `Vary: Accept-Encoding` and the weak ETag. Encoding is left to Next and the edge (finding #90).
+  - Tests updated: regression suite 233/233; the smoke now fails on any gzip body without its header.
+- **The phase-eight smoke** imports backend middleware without `NODE_ENV`, which #29 now refuses. The script now sets the old implicit default.
+- **Why the local gate missed it:** checks 1–8 never run a production build in a browser. The gate now has a 9th check: the PR's CI must be green.
+
 ## Wave 2 — Money and orders
 
 > Owner sign-off (2026-12-19) for the UI-touching items (#4, #34, #35, #37): make the changes that are needed. Prefer no UI change; where one is unavoidable, reuse the existing markup and styles, and leave the screen neither less attractive nor harder to use. Work happens on branch `claude/wave2-money-orders`, stacked on Wave 1 (PR #194).
@@ -132,6 +139,7 @@ New findings from the Wave 2 test gate (Low; added to the backlog, not fixed in 
 | 87 | Low | `aranya-next/src/components/checkout/CheckoutClient.tsx` (totals effect) | Right after sign-in the checkout summary flashes "Subtotal Rs 0" for about a second. The first `/cart/totals` request races the basket load, and the second request corrects it. Pre-existing. | Skip the totals request until the cart bootstrap has finished. | pending |
 | 88 | Low | `aranya-next/src/components/CartContext.tsx` | Gift wrap and the gift note live only in memory: a page reload or a typed `/checkout` URL drops them silently, while the items persist. Pre-existing. | Persist them with the basket in `localStorage`. | pending |
 | 89 | Low | checkout market switch | Switching USD ↔ LKR at checkout empties the basket without a word, because baskets are per market. Probably intended; it needs a message. | Owner: confirm intended; if so, show "your basket is kept per currency". | pending |
+| 90 | Medium | `aranya-next/src/lib/api/public-compression.server.ts` | After the Wave 1 CI fix, public catalogue JSON leaves the origin uncompressed (about 25 kB instead of about 4 kB for 60 products). Next 15.5.31 no longer lets a route handler set `Content-Encoding`, and Next does not compress route-handler output itself. | Owner: confirm the production host or Cloudflare compresses `application/json` (check a live `/api/products` response for `content-encoding`). If it doesn't, turn on edge compression. | pending |
 
 ## Wave 3 — Sign-in, accounts and admin access
 
