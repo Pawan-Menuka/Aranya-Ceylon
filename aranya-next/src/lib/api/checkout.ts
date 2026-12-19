@@ -33,6 +33,9 @@ export interface StripeIntent {
   orderId: string;
   clientSecret: string;
   publishableKey: string;
+  /** What Stripe will charge, in minor units, and its ISO currency (audit #37). */
+  amount?: number;
+  currency?: string;
 }
 
 export interface PayHereIntent {

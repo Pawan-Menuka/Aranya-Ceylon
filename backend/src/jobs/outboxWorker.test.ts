@@ -1,11 +1,12 @@
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import type { OutboxMessage } from '@prisma/client';
 import { encryptOutboxPayload } from '../lib/outbox.js';
-const state = vi.hoisted(() => ({ rows: new Map<string, OutboxMessage>(), deliver: vi.fn(), revalidate: vi.fn(), failAck: false,
+const state = vi.hoisted(() => ({ rows: new Map<string, OutboxMessage>(), deliver: vi.fn(), revalidate: vi.fn(), audit: vi.fn(), failAck: false,
     cart: undefined as { id: string; updatedAt: Date; marked: boolean } | undefined }));
 type Update = { where: { id?: string; leaseToken?: string | null; status?: string }; data: Partial<OutboxMessage> };
 vi.mock('../services/email.service.js', () => ({ deliverQueuedEmail: state.deliver }));
 vi.mock('../lib/revalidate.js', () => ({ deliverRevalidation: state.revalidate }));
+vi.mock('../services/audit.service.js', () => ({ writeAuditLog: state.audit }));
 vi.mock('../lib/prisma.js', () => {
     const updateMany = async ({ where, data }: Update) => {
         const row = state.rows.get(where.id ?? '');
@@ -35,7 +36,7 @@ vi.mock('../lib/prisma.js', () => {
 });
 import { claimOutboxBatch, processOutboxMessage, runOutboxBatch, outboxWorkerEnabled, retryDisposition, retryDelayMs } from './outboxWorker.js';
 beforeEach(() => {
-    state.rows.clear(); state.deliver.mockReset().mockResolvedValue('receipt'); state.revalidate.mockReset().mockResolvedValue(undefined); state.failAck = false; state.cart = undefined;
+    state.rows.clear(); state.audit.mockReset().mockResolvedValue(undefined); state.deliver.mockReset().mockResolvedValue('receipt'); state.revalidate.mockReset().mockResolvedValue(undefined); state.failAck = false; state.cart = undefined;
     vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(new Date('2026-10-02T12:00:00Z'));
     vi.stubEnv('OUTBOX_ENABLED', 'true'); vi.stubEnv('OUTBOX_WORKER_ENABLED', 'true'); vi.stubEnv('OUTBOX_ACTIVE_KEY', 'test');
     vi.stubEnv('OUTBOX_ENCRYPTION_KEYS', JSON.stringify({ test: Buffer.alloc(32, 8).toString('base64') }));
@@ -118,4 +119,42 @@ it('fails secure on invalid enabled configuration and caps queue claims/retry ba
     vi.stubEnv('RESEND_API_KEY', undefined); expect(() => outboxWorkerEnabled()).toThrow('RESEND');
     vi.stubEnv('OUTBOX_WORKER_ENABLED', 'false'); expect(outboxWorkerEnabled()).toBe(false);
     expect(retryDisposition({ kind: 'REVALIDATION', attempts: 1, firstAttemptAt: new Date(0), expiresAt: null }, new Date())).toBeUndefined();
+});
+
+// Pre-production audit #39: a failing provider (a bad Resend key) used to
+// dead-letter every confirmation email with no log line and no audit row.
+// Failures are now visible, but the log never carries the recipient or the
+// provider's text — only our error code and the outbox row id.
+it('logs a failed email delivery without the recipient and audits the dead letter', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const original = seed();
+    state.deliver.mockRejectedValue(new Error('rejected for private@example.test'));
+
+    const [first] = await claimOutboxBatch(); await processOutboxMessage(first!);
+    expect(state.rows.get('m1')!.status).toBe('PENDING');
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('m1'));
+    expect(state.audit).not.toHaveBeenCalled();
+
+    original.attempts = 7; original.availableAt = new Date(0);
+    const [last] = await claimOutboxBatch(); await processOutboxMessage(last!);
+    expect(state.rows.get('m1')!.status).toBe('DEAD');
+    expect(error).toHaveBeenCalledWith(expect.stringContaining('DEAD'));
+    expect(state.audit).toHaveBeenCalledWith(expect.objectContaining({
+        event: 'EMAIL_SEND_FAILED', targetType: 'OutboxMessage', targetId: 'm1',
+    }));
+
+    const logged = JSON.stringify([...warn.mock.calls, ...error.mock.calls, ...state.audit.mock.calls]);
+    expect(logged).not.toContain('private@example.test');
+    warn.mockRestore(); error.mockRestore();
+});
+it('audits an email that expires in the queue, and never lets the audit write break the worker', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const original = seed(); original.expiresAt = new Date(Date.now() - 1);
+    state.audit.mockRejectedValueOnce(new Error('audit table unavailable'));
+    const [row] = await claimOutboxBatch();
+    await expect(processOutboxMessage(row!)).resolves.toBeUndefined();
+    expect(state.rows.get('m1')!.status).toBe('DEAD');
+    expect(state.audit).toHaveBeenCalledWith(expect.objectContaining({ event: 'EMAIL_SEND_FAILED', diff: expect.objectContaining({ reason: 'EXPIRED' }) }));
+    vi.restoreAllMocks();
 });

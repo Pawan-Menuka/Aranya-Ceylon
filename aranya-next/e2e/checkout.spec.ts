@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { formatOrderNumber } from "../src/lib/order-number";
 import {
   CART_KEY,
   ORDER_ID,
@@ -67,7 +68,9 @@ test("successful stub checkout confirms the order and clears the cart", async ({
 
   await page.getByRole("button", { name: "Confirm test payment" }).click();
   await expect(page.getByRole("heading", { name: "Thank you — your spices are on their way" })).toBeVisible();
-  await expect(page.getByText(ORDER_ID)).toBeVisible();
+  // Customers see the AC- order number, never the database id (pre-production audit #36).
+  await expect(page.getByText(formatOrderNumber(ORDER_ID))).toBeVisible();
+  await expect(page.getByText(ORDER_ID)).toHaveCount(0);
   expect(api.stubCompleteBody).toEqual({ orderId: ORDER_ID });
   await expect.poll(() => page.evaluate((key) => localStorage.getItem(key), CART_KEY)).toBe("[]");
 });

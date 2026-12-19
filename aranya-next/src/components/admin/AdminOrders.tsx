@@ -17,15 +17,23 @@ function backendOrderToAdmin(order: Order): AdminOrder {
   const shipping = parseFloat(String(order.shippingCost ?? "0"));
   const discount = parseFloat(String(order.discount ?? "0"));
   const subtotal = total - shipping + discount;
+  // Orders don't store the gift-wrap fee on its own: it is whatever the
+  // pre-discount amount holds beyond the item lines.
+  const itemsSum = (order.items ?? []).reduce((sum, it) => sum + parseFloat(String(it.unitPrice ?? "0")) * (it.quantity ?? 0), 0);
+  const giftFee = Math.max(0, Math.round((subtotal - itemsSum) * 100) / 100);
   const toUsd = (amount: number) => currency === "USD" ? amount : amount / LKR_PER_USD;
   const totalUsd = currency === "USD" ? total : total / LKR_PER_USD;
   const itemsList = order.items ?? [];
   const address = order.shippingAddress ?? {};
+  const text = (value: unknown) => typeof value === "string" ? value.trim() : "";
+  const recipient = [text(address.firstName), text(address.lastName)].filter(Boolean).join(" ");
+  const cityLine = [text(address.city), text(address.region), text(address.postalCode)].filter(Boolean).join(", ");
   return {
     id: order.id,
     market: (order.market === "LOCAL" ? "local" : "intl") as AdminMarket,
     status: (order.status ?? "paid").toLowerCase(),
-    customer: order.user?.name ?? "Guest",
+    // A guest has no account name; the delivery name is who they are.
+    customer: order.user?.name ?? (recipient || "Guest"),
     email: order.user?.email ?? order.guestEmail ?? "",
     city: String(address.city ?? "—"),
     country: String(address.country ?? "—"),
@@ -35,6 +43,7 @@ function backendOrderToAdmin(order: Order): AdminOrder {
       weight: it.variant?.weight ? `${it.variant.weight}g` : "100g",
       qty: it.quantity,
       priceUsd: currency === "USD" ? parseFloat(String(it.unitPrice ?? "0")) : parseFloat(String(it.unitPrice ?? "0")) / LKR_PER_USD,
+      price: parseFloat(String(it.unitPrice ?? "0")),
       color: "#B5651D",
     })),
     units: itemsList.reduce((s, it) => s + it.quantity, 0),
@@ -47,6 +56,16 @@ function backendOrderToAdmin(order: Order): AdminOrder {
     coupon: order.coupon?.code ?? null,
     tracking: order.trackingNumber ?? null,
     timeline: order.timeline?.map((event) => ({ status: event.status, note: event.note ?? `Status changed to ${event.status}`, date: new Date(event.createdAt) })),
+    currency: currency === "LKR" ? "LKR" : "USD",
+    native: { subtotal: giftFee > 0 ? itemsSum : subtotal, gift: giftFee, shipping, discount, total },
+    shipTo: {
+      name: recipient,
+      lines: [text(address.line1), text(address.line2), cityLine, text(address.country)].filter(Boolean),
+      phone: text(address.phone) || undefined,
+    },
+    gift: address.giftWrap === true || text(address.giftNote)
+      ? { wrap: address.giftWrap === true, note: text(address.giftNote) || undefined }
+      : undefined,
   };
 }
 
@@ -55,6 +74,22 @@ function backendOrderToAdmin(order: Order): AdminOrder {
 // optimistic local-state mutations, best-effort synced to /admin/orders.
 
 const orFmtUSD = (n: number) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// An order's amounts in its own currency (audit #4); demo rows only carry USD.
+// Non-breaking space: "Rs" must never wrap away from its amount in a narrow column.
+const orFmtLKR = (n: number) => "Rs\u00A0" + n.toLocaleString("en-US", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
+const orMoney = (o: AdminOrder, native: number | undefined, usd: number) =>
+  o.currency === "LKR" && native !== undefined ? orFmtLKR(native) : orFmtUSD(o.currency && native !== undefined ? native : usd);
+
+// What the API accepts from each status (ADMIN_TRANSITIONS in
+// order.admin.controller.ts). Offering anything else only produced an error
+// (pre-production audit #35).
+const ADMIN_NEXT: Record<string, string[]> = {
+  pending: ["cancelled"],
+  paid: ["processing", "shipped"],
+  processing: ["shipped"],
+  shipped: ["shipped", "delivered"],
+};
+const REFUNDABLE = ["paid", "processing"];
 const orDate = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
 const orTime = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
@@ -140,7 +175,7 @@ function OrdersTable({ orders, onOpen, loading }: { orders: AdminOrder[]; onOpen
               <td style={{ color: "var(--ad-muted)", whiteSpace: "nowrap" }}>{orDate(o.date)}</td>
               <td><MarketTag market={o.market} /></td>
               <td className="tnum" style={{ color: "var(--ad-muted)" }}>{o.units}</td>
-              <td className="num" style={{ fontWeight: 700 }}>{orFmtUSD(o.totalUsd)}</td>
+              <td className="num" style={{ fontWeight: 700 }}>{orMoney(o, o.native?.total, o.totalUsd)}</td>
               <td style={{ color: "var(--ad-muted)", fontSize: 12.5 }}>{o.payment}</td>
               <td style={{ fontSize: 12.5, color: "var(--ad-muted)" }}>{o.fulfillment}</td>
               <td><Pill status={o.status} /></td>
@@ -174,6 +209,7 @@ function OrderDrawer({ order, onClose, onStatus, onRefund }: {
   order: AdminOrder; onClose: () => void; onStatus: (o: AdminOrder, s: string, trackingNumber?: string) => void; onRefund: (o: AdminOrder, manualGatewayRefundCompleted: boolean) => void;
 }) {
   const [confirmRefund, setConfirmRefund] = React.useState(false);
+  const [confirmCancel, setConfirmCancel] = React.useState(false);
   const [trackingNumber, setTrackingNumber] = React.useState(order.tracking ?? "");
   const [manualRefundDone, setManualRefundDone] = React.useState(false);
   React.useEffect(() => {
@@ -185,8 +221,9 @@ function OrderDrawer({ order, onClose, onStatus, onRefund }: {
   const o = order;
   const refunded = o.status === "refunded";
   const cancelled = o.status === "cancelled";
+  const pending = o.status === "pending";
   const stepIdx = STATUS_FLOW.indexOf(o.status);
-  const ship = o.market === "intl" ? orFmtUSD(o.shipUsd) : o.shipUsd === 0 ? "Free" : orFmtUSD(o.shipUsd);
+  const ship = o.market === "intl" ? orMoney(o, o.native?.shipping, o.shipUsd) : o.shipUsd === 0 ? "Free" : orMoney(o, o.native?.shipping, o.shipUsd);
 
   const tl = o.timeline?.length
     ? o.timeline.map((event) => ({ t: event.status.toLowerCase().replace(/^./, (c) => c.toUpperCase()), d: event.date, meta: event.note, warn: ["REFUNDED", "CANCELLED"].includes(event.status) }))
@@ -208,7 +245,24 @@ function OrderDrawer({ order, onClose, onStatus, onRefund }: {
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: 24, display: "flex", flexDirection: "column", gap: 18 }}>
-          {!refunded && !cancelled && (
+          {pending && (
+            <div className="ad-card" style={{ padding: 16 }}>
+              <div className="ad-label" style={{ marginBottom: 10 }}>Update status</div>
+              <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
+                <div style={{ fontSize: 12, color: "var(--ad-muted)" }}>Awaiting payment. An unpaid order can only be cancelled — this releases its reserved stock.</div>
+                {!confirmCancel ? (
+                  <button className="ad-btn ad-btn-danger ad-btn-sm" style={{ flex: "0 0 auto" }} onClick={() => setConfirmCancel(true)}><AIcon name="x" size={15} stroke="var(--neg)" />Cancel order</button>
+                ) : (
+                  <div style={{ display: "flex", gap: 8, flex: "0 0 auto" }}>
+                    <button className="ad-btn ad-btn-ghost ad-btn-sm" onClick={() => setConfirmCancel(false)}>Keep order</button>
+                    <button className="ad-btn ad-btn-sm" style={{ background: "var(--neg)", color: "#fff" }} onClick={() => { onStatus(o, "cancelled"); setConfirmCancel(false); }}>Confirm cancel</button>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {!refunded && !cancelled && !pending && (
             <div className="ad-card" style={{ padding: 16 }}>
               <div className="ad-label" style={{ marginBottom: 10 }}>Update status</div>
               <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
@@ -217,7 +271,7 @@ function OrderDrawer({ order, onClose, onStatus, onRefund }: {
                   // PAID is set by the payment gateway/webhook, never by an admin —
                   // the backend enum rejects it, so it's a display marker, not a
                   // clickable transition (FLOW-02).
-                  const clickable = s !== "paid" && (s !== "shipped" || !!trackingNumber.trim());
+                  const clickable = (ADMIN_NEXT[o.status] ?? []).includes(s) && (s !== "shipped" || !!trackingNumber.trim());
                   return (
                     <button key={s} onClick={clickable ? () => onStatus(o, s, s === "shipped" ? trackingNumber.trim() : undefined) : undefined} disabled={!clickable} className="ad-btn ad-btn-sm"
                       style={{ background: active ? "var(--brand)" : passed ? "rgba(15,110,86,.1)" : "#fff", color: active ? "#fff" : passed ? "var(--pos-deep)" : "var(--ad-muted)", border: active ? "0" : "1px solid var(--ad-line-2)", textTransform: "capitalize", cursor: clickable ? "pointer" : "default" }}>
@@ -261,7 +315,9 @@ function OrderDrawer({ order, onClose, onStatus, onRefund }: {
             </div>
           </div>
 
-          <div className="ad-card" style={{ overflow: "hidden" }}>
+          {/* flexShrink 0: with overflow hidden this card could otherwise be squeezed
+              by the scrolling drawer body and clip its totals (seen with a gift block). */}
+          <div className="ad-card" style={{ overflow: "hidden", flexShrink: 0 }}>
             <div className="ad-card-h"><div className="ad-card-t">{o.units} item{o.units !== 1 ? "s" : ""}</div></div>
             <div style={{ padding: "6px 16px 12px" }}>
               {o.items.map((it, i) => (
@@ -269,18 +325,19 @@ function OrderDrawer({ order, onClose, onStatus, onRefund }: {
                   <span className="swatch" style={{ width: 38, height: 38, background: `radial-gradient(70% 70% at 50% 35%, ${it.color}, ${it.color}bb)` }} />
                   <div style={{ flex: 1, minWidth: 0 }}>
                     <div style={{ fontSize: 13.5, fontWeight: 600 }}>{it.name}</div>
-                    <div style={{ fontSize: 11.5, color: "var(--ad-faint)" }}>{it.weight} · {orFmtUSD(it.priceUsd)} each</div>
+                    <div style={{ fontSize: 11.5, color: "var(--ad-faint)" }}>{it.weight} · {orMoney(o, it.price, it.priceUsd)} each</div>
                   </div>
                   <div style={{ fontSize: 12.5, color: "var(--ad-muted)" }}>×{it.qty}</div>
-                  <div className="tnum" style={{ fontSize: 13.5, fontWeight: 700, width: 64, textAlign: "right" }}>{orFmtUSD(it.priceUsd * it.qty)}</div>
+                  <div className="tnum" style={{ fontSize: 13.5, fontWeight: 700, minWidth: 64, textAlign: "right" }}>{orMoney(o, it.price !== undefined ? it.price * it.qty : undefined, it.priceUsd * it.qty)}</div>
                 </div>
               ))}
               <div style={{ marginTop: 12, display: "flex", flexDirection: "column", gap: 7, fontSize: 13 }}>
-                <Row k="Subtotal" v={orFmtUSD(o.subUsd)} />
-                {(o.discountUsd ?? 0) > 0 && <Row k={<span>Discount {o.coupon && <span className="pill approved" style={{ textTransform: "none", marginLeft: 4 }}>{o.coupon}</span>}</span>} v={"–" + orFmtUSD(o.discountUsd ?? 0)} />}
+                <Row k="Subtotal" v={orMoney(o, o.native?.subtotal, o.subUsd)} />
+                {(o.native?.gift ?? 0) > 0 && <Row k="Gift wrapping" v={orMoney(o, o.native?.gift, 0)} />}
+                {(o.discountUsd ?? 0) > 0 && <Row k={<span>Discount {o.coupon && <span className="pill approved" style={{ textTransform: "none", marginLeft: 4 }}>{o.coupon}</span>}</span>} v={"–" + orMoney(o, o.native?.discount, o.discountUsd ?? 0)} />}
                 <Row k="Shipping" v={ship} />
                 <div style={{ height: 1, background: "var(--ad-line)", margin: "5px 0" }} />
-                <Row k={<b style={{ fontWeight: 800 }}>Total</b>} v={<b className="tnum" style={{ fontWeight: 800, fontSize: 15 }}>{orFmtUSD(o.totalUsd)}</b>} />
+                <Row k={<b style={{ fontWeight: 800 }}>Total</b>} v={<b className="tnum" style={{ fontWeight: 800, fontSize: 15 }}>{orMoney(o, o.native?.total, o.totalUsd)}</b>} />
               </div>
             </div>
           </div>
@@ -291,17 +348,33 @@ function OrderDrawer({ order, onClose, onStatus, onRefund }: {
               <div style={{ fontSize: 12.5, color: "var(--ad-muted)" }}>{o.email}</div>
             </InfoBlock>
             <InfoBlock title="Ship to" icon="pin">
-              <div style={{ fontWeight: 600, fontSize: 13.5 }}>{o.city}, {o.country}</div>
+              {o.shipTo?.lines.length ? (
+                <>
+                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>{o.shipTo.name || o.customer}</div>
+                  {o.shipTo.lines.map((line, i) => <div key={i} style={{ fontSize: 12.5, color: "var(--ad-muted)" }}>{line}</div>)}
+                  {o.shipTo.phone && <div style={{ fontSize: 12.5, color: "var(--ad-muted)" }}>{o.shipTo.phone}</div>}
+                </>
+              ) : (
+                <div style={{ fontWeight: 600, fontSize: 13.5 }}>{o.city}, {o.country}</div>
+              )}
               <div style={{ fontSize: 12.5, color: "var(--ad-muted)" }}>{o.market === "intl" ? "International · tracked & insured" : "Sri Lanka · island courier"}</div>
             </InfoBlock>
+            {o.gift && (
+              <div style={{ gridColumn: "1 / -1" }}>
+                <InfoBlock title="Gift" icon="sparkle">
+                  <div style={{ fontWeight: 600, fontSize: 13.5 }}>{o.gift.wrap ? "Gift wrapped" : "Gift note"}</div>
+                  {o.gift.note && <div style={{ fontSize: 12.5, color: "var(--ad-muted)", whiteSpace: "pre-wrap" }}>&ldquo;{o.gift.note}&rdquo;</div>}
+                </InfoBlock>
+              </div>
+            )}
           </div>
 
-          {!refunded && !cancelled && (
+          {REFUNDABLE.includes(o.status) && (
             <div className="ad-card" style={{ padding: 16, borderColor: "rgba(192,73,47,.3)" }}>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
                 <div>
                   <div style={{ fontSize: 13.5, fontWeight: 700, color: "var(--neg)" }}>Refund this order</div>
-                  <div style={{ fontSize: 12, color: "var(--ad-muted)", marginTop: 2 }}>{o.market === "local" ? "Refund the customer in PayHere first. Confirming here records that completed manual refund and restocks the items." : `Refunds ${orFmtUSD(o.totalUsd)} through Stripe, then marks the order refunded and restocks items.`}</div>
+                  <div style={{ fontSize: 12, color: "var(--ad-muted)", marginTop: 2 }}>{o.market === "local" ? "Refund the customer in PayHere first. Confirming here records that completed manual refund and restocks the items." : `Refunds ${orMoney(o, o.native?.total, o.totalUsd)} through Stripe, then marks the order refunded and restocks items.`}</div>
                   {o.market === "local" && confirmRefund && <label style={{ display: "flex", gap: 8, alignItems: "center", marginTop: 10, fontSize: 12.5, color: "var(--ad-ink)" }}><input type="checkbox" checked={manualRefundDone} onChange={(e) => setManualRefundDone(e.target.checked)} />I completed the refund in PayHere</label>}
                 </div>
                 {!confirmRefund ? (

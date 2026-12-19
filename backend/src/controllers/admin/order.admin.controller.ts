@@ -249,6 +249,10 @@ export async function refundOrder(req: Request, res: Response) {
     // Stripe must succeed before internal state changes. The idempotency key
     // makes concurrent attempts/retries safe; a gateway failure leaves the DB
     // and stock untouched instead of producing a false REFUNDED record.
+    // Set when Stripe says the money already went back (a Dashboard refund, or a
+    // retry after the 24 h idempotency window): record it instead of failing,
+    // so the order can be reconciled (pre-production audit #34).
+    let alreadyRefundedAtStripe = false;
     if (order.market === 'INTERNATIONAL') {
         if (!order.paymentIntentId) {
             return res.status(409).json({ error: 'Stripe payment reference is missing; refund requires manual review.', code: 'PAYMENT_REFERENCE_MISSING' });
@@ -258,8 +262,10 @@ export async function refundOrder(req: Request, res: Response) {
                 { payment_intent: order.paymentIntentId },
                 { idempotencyKey: `refund-${order.id}` },
             );
-        } catch {
-            return res.status(502).json({
+        } catch (err) {
+            if ((err as { code?: unknown }).code === 'charge_already_refunded') {
+                alreadyRefundedAtStripe = true;
+            } else return res.status(502).json({
                 error: 'Stripe refund failed; the order and stock were left unchanged.',
                 code: 'GATEWAY_REFUND_FAILED',
                 gatewayRefundFailed: true,
@@ -282,7 +288,15 @@ export async function refundOrder(req: Request, res: Response) {
             if (claimed.count === 0) return claimed; // already claimed — skip side-effects
 
             await tx.orderEvent.create({
-                data: { orderId: id, status: 'REFUNDED', note: order.market === 'LOCAL' ? 'Manual PayHere refund confirmed by admin' : 'Stripe refund completed by admin' },
+                data: {
+                    orderId: id,
+                    status: 'REFUNDED',
+                    note: order.market === 'LOCAL'
+                        ? 'Manual PayHere refund confirmed by admin'
+                        : alreadyRefundedAtStripe
+                            ? 'Payment was already refunded in Stripe; recorded by admin'
+                            : 'Stripe refund completed by admin',
+                },
             });
 
             // Restore stock in the same transaction so it can't diverge from the status flip
@@ -333,13 +347,17 @@ export async function refundOrder(req: Request, res: Response) {
         targetId: id,
         diff: {
             before: { status: order.status }, after: { status: 'REFUNDED' },
-            gateway: order.market === 'LOCAL' ? 'PayHere (manual completion confirmed)' : 'Stripe',
+            gateway: order.market === 'LOCAL' ? 'PayHere (manual completion confirmed)' : alreadyRefundedAtStripe ? 'Stripe (already refunded)' : 'Stripe',
             ...(order.couponId && { couponUsageDecremented: order.couponId }),
         },
     });
 
     return res.json({
-        message: order.market === 'LOCAL' ? 'Manual PayHere refund recorded and order restocked.' : 'Stripe refund completed and order restocked.',
-        gatewayStatus: order.market === 'LOCAL' ? 'MANUAL_CONFIRMED' : 'REFUNDED',
+        message: order.market === 'LOCAL'
+            ? 'Manual PayHere refund recorded and order restocked.'
+            : alreadyRefundedAtStripe
+                ? 'This payment was already refunded in Stripe. The refund is now recorded and the order restocked.'
+                : 'Stripe refund completed and order restocked.',
+        gatewayStatus: order.market === 'LOCAL' ? 'MANUAL_CONFIRMED' : alreadyRefundedAtStripe ? 'ALREADY_REFUNDED' : 'REFUNDED',
     });
 }

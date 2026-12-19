@@ -40,6 +40,9 @@ interface CartCtx {
   setGiftNote: (s: string) => void;
   applyPromo: (code: string) => Promise<boolean>;
   clearPromo: () => void;
+  // Bumped when a promo removal has reached the server cart, so server-computed
+  // totals can be refetched without racing it (pre-production audit #37).
+  couponRevision: number;
   // True right after a store switch emptied a non-empty basket (FLOW-04); the
   // drawer shows a one-line notice, dismissed on next add or via dismiss.
   marketCleared: boolean;
@@ -104,6 +107,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   // persistence so the pre-hydration EMPTY state never overwrites the store.
   const [hydrated, setHydrated] = React.useState(false);
   const [marketCleared, setMarketCleared] = React.useState(false);
+  const [couponRevision, setCouponRevision] = React.useState(0);
   // Always-current mirrors so the market-change effect can read the latest cart
   // and previous market without re-running on every item change.
   const itemsRef = React.useRef(state.items);
@@ -488,8 +492,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       clearPromo: () => {
         const hadPromo = !!stateRef.current.promo;
         setState((s) => ({ ...s, promo: "" }));
-        if (hadPromo) queueMutation(() => apiRemoveCoupon()).catch(() => { /* best-effort */ });
+        if (hadPromo) {
+          queueMutation(() => apiRemoveCoupon())
+            .catch(() => { /* best-effort */ })
+            .finally(() => setCouponRevision((r) => r + 1));
+        }
       },
+      couponRevision,
       marketCleared,
       dismissMarketCleared: () => setMarketCleared(false),
       open,
@@ -499,7 +508,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       openSignIn,
       closeSignIn,
     };
-  }, [state, market, open, signInOpen, setQtyInternal, marketCleared, markEdited, queueMutation, setState, openCart, closeCart, openSignIn, closeSignIn]);
+  }, [state, market, open, signInOpen, setQtyInternal, marketCleared, couponRevision, markEdited, queueMutation, setState, openCart, closeCart, openSignIn, closeSignIn]);
 
   return React.createElement(Ctx.Provider, { value: api }, children);
 }

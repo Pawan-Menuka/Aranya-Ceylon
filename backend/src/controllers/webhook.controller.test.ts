@@ -44,6 +44,10 @@ const store = vi.hoisted(() => {
         products: [] as ProductRow[],
         giftSets: [] as GiftSetRow[],
         cartItemsDeleted: 0,
+        // Catalogue reads made while resolving gift-box components, and the
+        // options the payment transaction was opened with (audit #33).
+        catalogReads: 0,
+        txOptions: [] as unknown[],
         webhookEvents: [] as Array<{ gateway: string; eventType: string; eventId: string | null; orderId: string | null; payload: unknown }>,
     };
 
@@ -85,7 +89,12 @@ const store = vi.hoisted(() => {
                 if (data.stock?.increment !== undefined) v.stock += data.stock.increment;
                 return v;
             },
+            findMany: async ({ where }: { where: { productId: { in: string[] }; market: { in: string[] } } }) => {
+                s.catalogReads++;
+                return s.variants.filter((v) => where.productId.in.includes(v.productId ?? '') && where.market.in.includes(v.market ?? ''));
+            },
             findFirst: async ({ where }: { where: { productId?: string; weight?: number; market?: { in: string[] } | string } }) => {
+                s.catalogReads++;
                 const marketOk = (v: VariantRow) =>
                     where.market === undefined ||
                     (typeof where.market === 'string'
@@ -99,11 +108,16 @@ const store = vi.hoisted(() => {
             },
         },
         product: {
-            findUnique: async ({ where }: IdWhere) => s.products.find((p) => p.id === where.id) ?? null,
-            findFirst: async ({ where }: { where: { name: string } }) => s.products.find((p) => p.name === where.name) ?? null,
+            findUnique: async ({ where }: IdWhere) => { s.catalogReads++; return s.products.find((p) => p.id === where.id) ?? null; },
+            findFirst: async ({ where }: { where: { name: string } }) => { s.catalogReads++; return s.products.find((p) => p.name === where.name) ?? null; },
+            findMany: async ({ where }: { where: { id?: { in: string[] }; name?: { in: string[] } } }) => {
+                s.catalogReads++;
+                return s.products.filter((p) => (where.id ? where.id.in.includes(p.id) : true) && (where.name ? where.name.in.includes(p.name) : true));
+            },
         },
         giftSet: {
-            findUnique: async ({ where }: { where: { slug: string } }) => s.giftSets.find((g) => g.slug === where.slug) ?? null,
+            findUnique: async ({ where }: { where: { slug: string } }) => { s.catalogReads++; return s.giftSets.find((g) => g.slug === where.slug) ?? null; },
+            findMany: async ({ where }: { where: { slug: { in: string[] } } }) => { s.catalogReads++; return s.giftSets.filter((g) => where.slug.in.includes(g.slug)); },
         },
         orderEvent: {
             create: async ({ data }: { data: EventRow }) => { s.events.push(data); return data; },
@@ -140,7 +154,10 @@ vi.mock('../lib/prisma.js', () => ({
         ...store.db,
         // Returns the callback's value so confirmOrderPaid can hand back the
         // email payload from inside the transaction.
-        $transaction: async (fn: (tx: typeof store.db) => Promise<unknown>) => fn(store.db),
+        $transaction: async (fn: (tx: typeof store.db) => Promise<unknown>, options?: unknown) => {
+            store.s.txOptions.push(options);
+            return fn(store.db);
+        },
     },
 }));
 
@@ -191,6 +208,8 @@ beforeEach(() => {
     s.products = [{ id: 'prod_a', slug: 'ceylon-cinnamon', name: 'Ceylon Cinnamon Quills' }, { id: 'prod_b', slug: 'black-pepper', name: 'Black Peppercorns' }];
     s.giftSets = [];
     s.cartItemsDeleted = 0;
+    s.catalogReads = 0;
+    s.txOptions = [];
     s.webhookEvents = [];
     process.env.PAYHERE_MERCHANT_ID = 'MERCHANT_OK';
     vi.mocked(verifyPayHereNotification).mockReturnValue(true);
@@ -334,6 +353,43 @@ describe('confirmOrderPaid — #11 gift-set component stock', () => {
         expect(s.orders[0]!.status).toBe('PAID');
         expect(s.variants.find((v) => v.id === 'var_cinnamon_50_local')!.stock).toBe(1); // untouched
         expect(s.events.some((e) => e.note.includes('Gift-set component') && e.note.includes('insufficient stock'))).toBe(true);
+    });
+
+    // Pre-production audit #33: every query in this transaction is a network
+    // round trip (~90 ms to Neon from Sri Lanka), and they run one at a time on
+    // the transaction's connection. Three lookups per component blew Prisma's
+    // 5 s default on a big gift order, rolling the payment back on every retry.
+    it('resolves every gift-box component in a fixed number of reads, under an explicit timeout', async () => {
+        s.items[0]!.productId = 'prod_giftbox';
+        s.items[1]!.productId = 'prod_giftbox2';
+        s.products.push(
+            { id: 'prod_giftbox', slug: 'gift-classic', name: 'The Ceylon Classic' },
+            { id: 'prod_giftbox2', slug: 'gift-curry', name: 'The Curry Box' },
+            { id: 'prod_c', slug: 'cardamom', name: 'Green Cardamom' },
+        );
+        s.giftSets = [
+            { slug: 'classic', jar: '50g', contents: ['Ceylon Cinnamon Quills', 'Black Peppercorns', 'Green Cardamom'] },
+            { slug: 'curry', jar: '100g', contents: ['Black Peppercorns', 'Green Cardamom'] },
+        ];
+        s.variants.push(
+            { id: 'v_cin_50', productId: 'prod_a', weight: 50, market: 'LOCAL', stock: 20 },
+            { id: 'v_pep_50', productId: 'prod_b', weight: 50, market: 'BOTH', stock: 20 },
+            { id: 'v_car_50', productId: 'prod_c', weight: 50, market: 'LOCAL', stock: 20 },
+            { id: 'v_pep_100', productId: 'prod_b', weight: 100, market: 'LOCAL', stock: 20 },
+            { id: 'v_car_100', productId: 'prod_c', weight: 100, market: 'INTERNATIONAL', stock: 20 }, // wrong market
+        );
+
+        await confirmOrderPaid('order_1', 'ref', 'Stripe');
+
+        expect(s.orders[0]!.status).toBe('PAID');
+        expect(s.catalogReads).toBeLessThanOrEqual(4); // was 1 + 2 per box + 2 per component (12 here)
+        const stockOf = (id: string) => s.variants.find((v) => v.id === id)!.stock;
+        expect([stockOf('v_cin_50'), stockOf('v_pep_50'), stockOf('v_car_50')]).toEqual([18, 18, 18]); // 2 classic boxes
+        expect(stockOf('v_pep_100')).toBe(19); // 1 curry box
+        expect(stockOf('v_car_100')).toBe(20); // no LOCAL 100g cardamom variant → flagged, untouched
+        expect(s.events.some((e) => e.note.includes('Green Cardamom: no 100g variant for LOCAL'))).toBe(true);
+        expect(s.txOptions[0]).toEqual(expect.objectContaining({ timeout: expect.any(Number) }));
+        expect((s.txOptions[0] as { timeout: number }).timeout).toBeGreaterThanOrEqual(15_000);
     });
 
     it('does not look up any gift set for a normal (non-gift) order', async () => {

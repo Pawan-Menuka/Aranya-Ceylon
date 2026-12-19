@@ -2,14 +2,16 @@ import { makeError } from "./http";
 import { RequestFailure, requestTimeoutMs, withRequestDeadline } from "./request-deadline";
 import { beginPublicReadMetric } from "../performance/public-read-metrics.server";
 import type { PublicRequestOptions } from "./public";
+import { geoDefaultMarket } from "../market-geo";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? process.env.BACKEND_URL ?? "http://localhost:4000";
 
 // Use Web Crypto here: public.ts is isomorphic, so its dynamic-import graph
 // must not statically import next/headers or Node crypto into client modules.
-async function canonicalCookie(value: string | undefined, secret: string): Promise<string> {
+async function canonicalCookie(value: string | undefined, secret: string, fallback: "local" | "intl"): Promise<string> {
   const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign", "verify"]);
-  let market = "international";
+  // No valid cookie: the API's cookie-less default (market-geo.ts, audit #32).
+  let market = fallback === "local" ? "local" : "international";
   if (value) {
     try {
       const parts = value.split(".");
@@ -26,7 +28,7 @@ async function canonicalCookie(value: string | undefined, secret: string): Promi
           market = claims.market === "local" ? "local" : "international";
         }
       }
-    } catch { /* Invalid token matches API's INTERNATIONAL default. */ }
+    } catch { /* Invalid token: the API falls back to its cookie-less default. */ }
   }
   const header = Buffer.from(JSON.stringify({ alg: "HS256" })).toString("base64url");
   const payload = Buffer.from(JSON.stringify({ market })).toString("base64url");
@@ -39,11 +41,13 @@ export async function fetchPublicServer<T>(
 ): Promise<T> {
   if (typeof window !== "undefined") throw new Error("Public server cache is server-only.");
   return withRequestDeadline(options.timeoutMs ?? requestTimeoutMs(resource.path), options.signal, async signal => {
-    const { cookies } = await import("next/headers");
+    const nextHeaders = await import("next/headers");
     let incoming: string | undefined;
-    try { incoming = (await cookies()).get("x-market")?.value; } catch { /* Outside request scope: backend default. */ }
+    try { incoming = (await nextHeaders.cookies()).get("x-market")?.value; } catch { /* Outside request scope: backend default. */ }
+    let fallback: "local" | "intl" = "intl";
+    try { fallback = geoDefaultMarket((await nextHeaders.headers()).get("cf-ipcountry")); } catch { /* Outside request scope. */ }
     const secret = process.env.MARKET_COOKIE_SECRET || undefined;
-    const marketCookie = secret ? await canonicalCookie(incoming, secret) : incoming;
+    const marketCookie = secret ? await canonicalCookie(incoming, secret, fallback) : incoming;
     const ttl = options.revalidate ?? resource.ttl;
     const shared = !!secret && ttl !== 0;
     // The only upstream cookie is market. No login, refresh or guest cart identity.

@@ -109,7 +109,7 @@ vi.mock('../lib/prisma.js', () => ({
 }));
 
 vi.mock('../services/stripe.service.js', () => ({
-    createPaymentIntent: vi.fn(async () => ({ id: 'pi_1', client_secret: 'cs_1' })),
+    createPaymentIntent: vi.fn(async (amount: number) => ({ id: 'pi_1', client_secret: 'cs_1', amount })),
 }));
 vi.mock('../services/payhere.service.js', () => ({
     buildPayHerePayload: vi.fn(() => ({ merchant_id: 'M', amount: '100.00' })),
@@ -140,7 +140,7 @@ import { calculateTotalsForLines } from '../services/cart.service.js';
 import { supersedePendingOrders, cancelPendingOrder } from '../services/pending-order.service.js';
 import { createPaymentIntent } from '../services/stripe.service.js';
 
-const mockRes = () => responseDouble<{ items: unknown; orderId: string; error: string; provider: string; clientSecret: string }>();
+const mockRes = () => responseDouble<{ items: unknown; orderId: string; error: string; provider: string; clientSecret: string; amount: number; currency: string }>();
 
 const intlAddress = { firstName: 'Jane', lastName: 'Doe', line1: '1 St', city: 'NYC', country: 'US', postalCode: '10001' };
 const userReq = ({ body = {}, ...rest }: { body?: Record<string, unknown>; market?: string } = {}) =>
@@ -269,6 +269,17 @@ describe('createIntent — payment mode routing', () => {
         await createIntent(userReq(), res);
         expect(res.body.provider).toBe('stripe');
         expect(res.body.clientSecret).toBe('cs_1');
+    });
+
+    // Pre-production audit #37: the Pay button showed a client-side
+    // recomputation that could differ from what Stripe charged.
+    it('returns the amount and currency the PaymentIntent will charge', async () => {
+        vi.stubEnv('PAYMENTS_MODE', 'live');
+        const res = mockRes();
+        await createIntent(userReq(), res);
+        const [chargedCents, currency] = vi.mocked(createPaymentIntent).mock.calls[0]!;
+        expect(res.body.amount).toBe(chargedCents);
+        expect(res.body.currency).toBe(String(currency).toUpperCase());
     });
 
     it('routes LOCAL to PayHere in live mode', async () => {
