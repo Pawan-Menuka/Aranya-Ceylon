@@ -30,6 +30,9 @@ export function buildAdminQueries(resource: AdminResource, filters: AdminPageInp
         const product = filters as AdminProductPageInput;
         from = Prisma.sql`"Product" p JOIN "Category" c ON c.id = p."categoryId"`;
         base = [contains(Prisma.sql`p.name || ' ' || COALESCE((SELECT v.sku FROM "Variant" v WHERE v."productId" = p.id ORDER BY v.weight ASC, v.id ASC LIMIT 1), '')`, filters.q)];
+        // A gift set's hidden backing product (`gift-<giftSlug>`) is managed from
+        // Gift Sets; listing it here let one product edit publish it (audit #46).
+        base.push(Prisma.sql`NOT EXISTS (SELECT 1 FROM "GiftSet" g WHERE p.slug = 'gift-' || g.slug)`);
         if (product.status) base.push(Prisma.sql`p.status::text = ${product.status}`);
         if (product.category) active.push(Prisma.sql`c.name = ${product.category}`);
         if (product.lowStock !== undefined) active.push(Prisma.sql`${lowStock(threshold)} = ${product.lowStock}`);

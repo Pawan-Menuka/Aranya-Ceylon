@@ -5,6 +5,7 @@ import type { twoFactorEnableSchema, twoFactorDisableSchema } from '@aranya/shar
 import { prisma } from '../lib/prisma.js';
 import { secretBoxConfigured } from '../lib/secret-box.js';
 import { writeAuditLog } from '../services/audit.service.js';
+import { accountKey, recordFailure, recordSuccess, throttleRemainingMs, throttledMessage } from '../services/account-throttle.js';
 import {
     TwoFactorError, beginEnrolment, confirmEnrolment, disableTwoFactor, verifySecondFactor,
 } from '../services/two-factor.service.js';
@@ -78,11 +79,21 @@ export async function disable(req: Request, res: Response) {
     if (!user) { res.status(404).json({ error: 'User not found' }); return; }
     if (!user.twoFactorEnabled) { res.status(409).json({ error: 'Two-factor authentication is not turned on.', code: 'NOT_ENABLED' }); return; }
 
+    // Same per-account brake as sign-in and step-up (audit #44).
+    const key = accountKey('step-up', user.id);
+    const wait = throttleRemainingMs(key);
+    if (wait > 0) {
+        res.setHeader('Retry-After', String(Math.ceil(wait / 1000)));
+        res.status(429).json({ error: throttledMessage(wait), code: 'ACCOUNT_THROTTLED' });
+        return;
+    }
     // A stolen access token alone must not be enough to remove the second factor.
     if (!(await verify(password, user.passwordHash)) || !(await verifySecondFactor(user, { totpCode, recoveryCode }))) {
+        recordFailure(key);
         res.status(401).json({ error: 'Password or code is incorrect.', code: 'INVALID_CREDENTIALS' });
         return;
     }
+    recordSuccess(key);
 
     await disableTwoFactor(user.id);
     await writeAuditLog({ req, event: 'USER_2FA_DISABLE', targetType: 'User', targetId: user.id });

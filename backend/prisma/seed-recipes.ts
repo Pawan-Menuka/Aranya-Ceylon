@@ -7,6 +7,7 @@
  */
 import 'dotenv/config';
 import { neon } from '@neondatabase/serverless';
+import { assertSeedTarget } from './seed-guard';
 
 const sql = neon(process.env.DATABASE_URL!);
 
@@ -198,6 +199,7 @@ function makeId(): string {
 }
 
 async function main() {
+    assertSeedTarget('seed-recipes', process.env.DATABASE_URL);
     console.log('🌿 Seeding recipes…');
     const now = new Date().toISOString();
 

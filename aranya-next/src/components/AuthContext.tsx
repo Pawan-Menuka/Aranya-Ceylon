@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import type { AuthUser } from "@/lib/api/auth";
+import type { AuthUser, SecondFactor } from "@/lib/api/auth";
 import { login as apiLogin, register as apiRegister, refresh as apiRefresh, me as apiMe, logout as apiLogout } from "@/lib/api/auth";
 import { mergeCart, waitForCartMutations } from "@/lib/api/cart";
 import { DEMO_ACCOUNT_USER } from "@/lib/demo-user";
@@ -27,7 +27,7 @@ interface AuthCtx {
   sessionError: string | null;
   sessionRevision: number;
   retrySession: () => void;
-  signIn: (email: string, password: string) => Promise<SignInResult>;
+  signIn: (email: string, password: string, second?: SecondFactor) => Promise<SignInResult>;
   signUp: (name: string, email: string, password: string) => Promise<SignUpResult>;
   signOut: () => Promise<void>;
 }
@@ -98,7 +98,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const signIn = React.useCallback(async (email: string, password: string): Promise<SignInResult> => {
+  const signIn = React.useCallback(async (email: string, password: string, second?: SecondFactor): Promise<SignInResult> => {
     await restoreWorkRef.current;
     await waitForCartMutations();
     const operation = ++operationRef.current;
@@ -110,7 +110,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       await restoreRefreshRef.current?.catch(() => false);
       // Queued guest writes drained before loading was set; do not deadlock the
       // provider's auth-ready gate by trying to drain after pausing its session.
-      const u = await apiLogin(email, password);
+      const u = await apiLogin(email, password, second);
       await afterAuth();
       if (operationRef.current === operation) {
         setUser(u);

@@ -3,6 +3,7 @@ import { register, login, refresh, logout, logoutAll, getMe, patchMe, verifyEmai
 import { requireAuth, requireRole } from '../middleware/authenticate.js';
 import * as twoFactor from '../controllers/two-factor.controller.js';
 import { asyncHandler } from '../middleware/asyncHandler.js';
+import { requireStepUp } from '../middleware/stepUp.js';
 import { validate } from '../middleware/validate.js';
 import { authLimiter, loginLimiter, refreshLimiter } from '../middleware/rateLimit.js';
 import { registerSchema, loginSchema, patchMeSchema, createAddressSchema, updateAddressSchema, forgotPasswordSchema, resetPasswordSchema, twoFactorEnableSchema, twoFactorDisableSchema } from '@aranya/shared';
@@ -29,7 +30,8 @@ router.patch('/me', asyncHandler(requireAuth), validate(patchMeSchema), asyncHan
 // Two-factor sign-in for admin accounts. The verify steps are guessing surfaces,
 // so they share the strict login budget; setup only mints a secret.
 const adminOnly = [asyncHandler(requireAuth), requireRole('ADMIN', 'SUPERADMIN')];
-router.post('/2fa/setup', authLimiter, ...adminOnly, asyncHandler(twoFactor.setup));
+// Setup reveals a new secret, so it needs the password too (audit #43).
+router.post('/2fa/setup', loginLimiter, ...adminOnly, asyncHandler(requireStepUp), asyncHandler(twoFactor.setup));
 router.post('/2fa/enable', loginLimiter, ...adminOnly, validate(twoFactorEnableSchema), asyncHandler(twoFactor.enable));
 router.post('/2fa/disable', loginLimiter, ...adminOnly, validate(twoFactorDisableSchema), asyncHandler(twoFactor.disable));
 

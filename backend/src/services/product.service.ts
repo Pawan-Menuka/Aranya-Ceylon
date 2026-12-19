@@ -312,7 +312,10 @@ export async function archiveProduct(id: string, tx: Prisma.TransactionClient = 
 
 // --- Admin: list ALL products across both markets ---
 export async function adminListProducts() {
+    // Gift sets' backing products are managed from Gift Sets (audit #46).
+    const giftBacking = (await prisma.giftSet.findMany({ select: { slug: true } })).map(g => `gift-${g.slug}`);
     const products = await prisma.product.findMany({
+        where: { slug: { notIn: giftBacking } },
         include: adminProductIncludes,
         orderBy: { createdAt: 'desc' },
         take: 500, // bound an otherwise unlimited load with variants+images (PERF-07)

@@ -26,14 +26,29 @@ export function makeError(status: number, payload: unknown): ApiError {
   // generic "Request failed (NNN)".
   let msg = "";
   if (payload && typeof payload === "object") {
-    const p = payload as { message?: unknown; error?: unknown };
+    const p = payload as { message?: unknown; error?: unknown; errors?: unknown };
     if (typeof p.message === "string") msg = p.message;
     else if (typeof p.error === "string") msg = p.error;
+    // A validation failure carries the useful part in errors[].message (e.g.
+    // each password rule). Show those instead of "Validation failed" (audit #47).
+    const details = fieldMessages(p.errors);
+    if (details) msg = details;
   }
   const e = new Error(msg || `Request failed (${status})`) as ApiError;
   e.status = status;
   e.payload = payload;
   return e;
+}
+
+function fieldMessages(errors: unknown): string {
+  if (!Array.isArray(errors)) return "";
+  const seen = new Set<string>();
+  for (const item of errors) {
+    const text = item && typeof item === "object" && typeof (item as { message?: unknown }).message === "string"
+      ? (item as { message: string }).message.trim() : "";
+    if (text) seen.add(/[.!?]$/.test(text) ? text : `${text}.`);
+  }
+  return [...seen].slice(0, 4).join(" ");
 }
 
 // ---- in-memory access token (browser only) ----

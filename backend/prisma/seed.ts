@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaClient, ProductStatus, BlogStatus } from '@prisma/client';
 import { Pool } from 'pg';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { assertSeedTarget } from './seed-guard';
 
 // 1. Bypass Windows/Node SSL connection blocking (Fixes P1001)
 // Fall back to DATABASE_URL when DIRECT_URL isn't set, so a config that follows
@@ -45,6 +46,7 @@ async function syncSeedImages(productId: string, slug: string, views: readonly s
 }
 
 async function main() {
+    const target = assertSeedTarget('seed', process.env.DIRECT_URL ?? process.env.DATABASE_URL);
 
     console.log('🌱 Seeding database...');
 
@@ -338,17 +340,18 @@ async function main() {
 
     // -- Admin user --
     // Credentials come from the environment so no publicly-known password ever
-    // ships in source (SEC-03). In production the password is mandatory; locally
-    // a clearly-insecure default is used and printed so devs can log in.
-    const isProd = process.env.NODE_ENV === 'production';
+    // ships in source (SEC-03). The throwaway default exists only for a database
+    // on this machine; any remote database (production, or a shared dev database)
+    // needs SEED_ADMIN_PASSWORD whatever NODE_ENV says (audit #45).
+    const remote = !target.local;
     // Stored lower-case, like every account email: sign-in lower-cases what is
     // typed, so a mixed-case seeded admin could otherwise never log in.
     const adminEmail = (process.env.SEED_ADMIN_EMAIL ?? 'admin@aranyaceylon.com').trim().toLowerCase();
-    const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? (isProd ? '' : 'dev-only-admin-change-me');
+    const adminPassword = process.env.SEED_ADMIN_PASSWORD ?? (remote ? '' : 'dev-only-admin-change-me');
 
     if (!adminPassword) {
         throw new Error(
-            'SEED_ADMIN_PASSWORD is required to seed the admin user in production. ' +
+            'SEED_ADMIN_PASSWORD is required to seed the admin user on a remote database. ' +
             'Set it (and optionally SEED_ADMIN_EMAIL) before running the seed.',
         );
     }
@@ -370,7 +373,7 @@ async function main() {
 
     // Never print the password. In dev, surface only the throwaway default.
     console.log(`✅ Admin user created: ${adminEmail}`);
-    if (!isProd && !process.env.SEED_ADMIN_PASSWORD) {
+    if (!remote && !process.env.SEED_ADMIN_PASSWORD) {
         console.log('   (dev default password: dev-only-admin-change-me — set SEED_ADMIN_PASSWORD to override)');
     }
 

@@ -61,6 +61,9 @@ export function AdminShell({
           </nav>
           <div className="ad-navsec">Account</div>
           <nav className="ad-nav">
+            <button className={"ad-navitem" + (route === "security" ? " on" : "")} onClick={() => { setRoute("security"); setRailOpen(false); }}>
+              <AIcon name="cog" size={18} stroke={route === "security" ? "#fff" : "rgba(253,250,245,.7)"} w={1.8} />Security
+            </button>
             <button className="ad-navitem" onClick={onSignOut}><AIcon name="logout" size={18} stroke="rgba(253,250,245,.7)" w={1.8} />Sign out</button>
           </nav>
           <div style={{ marginTop: "auto", padding: 14, borderTop: "1px solid var(--ad-rail-line)" }}>

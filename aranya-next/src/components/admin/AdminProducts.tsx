@@ -57,9 +57,10 @@ function backendProductToAdmin(p: Product): ProductRow {
     reviews: p._count?.reviews ?? p.reviews?.length ?? 0,
     badge: totalStock > 0 ? "In Stock" : "Out of Stock",
     stock: totalStock,
-    status: p.status === "ACTIVE" ? "Active" : p.status === "ARCHIVED" ? "Archived" : "Active",
+    // DRAFT used to read as Active + Visible, and the next save published it (audit #46).
+    status: p.status === "ACTIVE" ? "Active" : p.status === "ARCHIVED" ? "Archived" : "Draft",
     sold30: 0,
-    visible: p.status !== "ARCHIVED",
+    visible: p.status === "ACTIVE",
     featured: p.featured ?? false,
     _backendId: p.id,
     _variants: (p.variants ?? []).map((v) => ({ ...v, price: String(v.price) })),
@@ -159,7 +160,7 @@ function ProductsTable({ rows, onOpen, onToggle }: {
                 <div style={{ fontSize: 11.5, color: "var(--ad-faint)" }}>{p.lkr}</div>
               </td>
               <td><StockMeter stock={p.stock} threshold={LOW_STOCK_THRESHOLD} low={isLowStock(p)} /></td>
-              <td><Pill status={p.status === "Active" ? "active" : p.status === "Low stock" ? "low" : "out"} /></td>
+              <td><Pill status={p.status === "Active" ? "active" : p.status === "Low stock" ? "low" : p.status === "Draft" ? "draft" : "out"} /></td>
               <td onClick={(e) => { e.stopPropagation(); onToggle(p); }}>
                 <span className={"ad-toggle" + (p.visible ? " on" : "")} />
               </td>
@@ -449,7 +450,8 @@ export function AdminProducts() {
           featured: p.featured,
           latin: p.latin || null,
           flavour: p.flavour,
-          status: p.visible ? "ACTIVE" : "ARCHIVED",
+          // Saving a hidden draft keeps it a draft; only "Visible" publishes.
+          status: p.visible ? "ACTIVE" : p.status === "Draft" ? "DRAFT" : "ARCHIVED",
           variants,
         });
         setRows((prev) => prev.map((x) => productIdentity(x) === backendId ? backendProductToAdmin(product) : x));
