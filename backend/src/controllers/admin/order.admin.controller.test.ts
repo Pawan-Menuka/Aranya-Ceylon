@@ -221,3 +221,44 @@ describe('updateOrderStatus — transition rules', () => {
         expect(res.statusCode).toBe(200);
     });
 });
+
+// Pre-production audit #27 (F29): the status response used to load the whole
+// User row — passwordHash, twoFactorSecret and recovery-code hashes reached the
+// browser. Every order re-read that feeds the response must select the user's
+// public fields only.
+describe('updateOrderStatus — never returns account secrets', () => {
+    const SECRET_FIELDS = ['passwordHash', 'twoFactorSecret', 'twoFactorRecoveryCodes', 'twoFactorLastStep'];
+
+    function userIncludesOf(mockFn: { mock: { calls: unknown[][] } }) {
+        return mockFn.mock.calls
+            .map(([args]) => (args as { include?: { user?: unknown } } | undefined)?.include?.user)
+            .filter((user) => user !== undefined);
+    }
+
+    function expectSafeUserInclude(user: unknown) {
+        expect(user).toEqual(expect.objectContaining({ select: expect.any(Object) }));
+        const selected = Object.keys((user as { select: Record<string, unknown> }).select);
+        expect(selected).toContain('email'); // the shipping email still needs it
+        for (const field of SECRET_FIELDS) expect(selected).not.toContain(field);
+    }
+
+    it('selects only public user fields when a status change is claimed', async () => {
+        state.order.status = 'PAID';
+        await updateOrderStatus(requestDouble({ params: { id: 'o1' }, body: { status: 'PROCESSING' } }), resDouble());
+
+        const includes = userIncludesOf(tx.order.findUnique);
+        expect(includes).toHaveLength(1);
+        includes.forEach(expectSafeUserInclude);
+    });
+
+    it('selects only public user fields when an unpaid order is cancelled', async () => {
+        state.order.status = 'PENDING';
+        vi.mocked(cancelPendingOrder).mockImplementationOnce(async () => { state.order.status = 'CANCELLED'; return true; });
+        await updateOrderStatus(requestDouble({ params: { id: 'o1' }, body: { status: 'CANCELLED' } }), resDouble());
+
+        const { prisma } = await import('../../lib/prisma.js');
+        const includes = userIncludesOf(vi.mocked(prisma.order.findUnique));
+        expect(includes).toHaveLength(1);
+        includes.forEach(expectSafeUserInclude);
+    });
+});

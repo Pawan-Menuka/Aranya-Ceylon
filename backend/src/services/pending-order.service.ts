@@ -1,6 +1,6 @@
 import { prisma } from '../lib/prisma.js';
 import { stripe } from './stripe.service.js';
-import { cancelOrderAndReleaseStock } from '../controllers/webhook.controller.js';
+import { cancelOrderAndReleaseStock, settleSucceededStripeIntent, type SucceededStripeIntent } from '../controllers/webhook.controller.js';
 import type { JobLeaseHandle } from '../jobs/jobLease.js';
 
 // An unpaid order holds real stock (and a coupon use) from the moment it is
@@ -25,7 +25,11 @@ export function isPastForceCancelAge(createdAt: Date): boolean {
     return Date.now() - createdAt.getTime() >= FORCE_CANCEL_AFTER_MS;
 }
 
-type IntentOutcome = 'cancelled' | 'settling' | 'unknown';
+type IntentOutcome =
+    | { kind: 'cancelled' }
+    | { kind: 'settling' }
+    | { kind: 'unknown' }
+    | { kind: 'succeeded'; intent: SucceededStripeIntent };
 
 // Make sure a Stripe PaymentIntent can no longer be paid before its order is
 // cancelled. Cancelling only our own record would leave the client secret
@@ -34,16 +38,18 @@ type IntentOutcome = 'cancelled' | 'settling' | 'unknown';
 async function closeStripeIntent(paymentIntentId: string): Promise<IntentOutcome> {
     try {
         const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
-        if (intent.status === 'canceled') return 'cancelled';
-        // Money is captured or in flight — the webhook decides this order.
-        if (intent.status === 'succeeded' || intent.status === 'processing' || intent.status === 'requires_capture') {
-            return 'settling';
+        if (intent.status === 'canceled') return { kind: 'cancelled' };
+        // The money is captured: confirm the order rather than leave it pending.
+        if (intent.status === 'succeeded') return { kind: 'succeeded', intent };
+        // Money is still in flight — the webhook decides this order.
+        if (intent.status === 'processing' || intent.status === 'requires_capture') {
+            return { kind: 'settling' };
         }
         await stripe.paymentIntents.cancel(paymentIntentId);
-        return 'cancelled';
+        return { kind: 'cancelled' };
     } catch {
         // Unreachable gateway, or the intent changed state between the two calls.
-        return 'unknown';
+        return { kind: 'unknown' };
     }
 }
 
@@ -59,11 +65,35 @@ export async function cancelPendingOrder(
 ): Promise<boolean> {
     if (order.paymentIntentId && process.env.PAYMENTS_MODE === 'live') {
         const outcome = await closeStripeIntent(order.paymentIntentId);
-        if (outcome === 'settling') return false;
-        if (outcome === 'unknown' && !options.force) return false;
+        if (outcome.kind === 'succeeded') {
+            await confirmMissedStripePayment(order.id, outcome.intent);
+            return false; // never cancel an order whose payment succeeded
+        }
+        if (outcome.kind === 'settling') return false;
+        if (outcome.kind === 'unknown' && !options.force) return false;
     }
     await cancelOrderAndReleaseStock(order.id, note, options.lease);
     return true;
+}
+
+// A PENDING order whose Stripe payment already succeeded means its
+// payment_intent.succeeded webhook never arrived (endpoint not subscribed, wrong
+// signing secret, a long outage). Confirm it through the webhook's own checks
+// so the customer who was charged gets their order (pre-production audit #28).
+// Logged loudly either way: every hit means the webhook needs attention.
+async function confirmMissedStripePayment(orderId: string, intent: SucceededStripeIntent): Promise<void> {
+    try {
+        const order = await prisma.order.findUnique({ where: { id: orderId } });
+        if (!order) return;
+        const outcome = await settleSucceededStripeIntent(order, intent);
+        if (outcome === 'mismatch') {
+            console.error(`[pending-orders] Stripe payment ${intent.id} succeeded but does not match order ${orderId} — left PENDING for manual review.`);
+            return;
+        }
+        console.warn(`[pending-orders] Order ${orderId} was paid (${intent.id}) but its Stripe webhook never arrived — ${outcome} by the sweep. Check the webhook endpoint.`);
+    } catch (err) {
+        console.error(`[pending-orders] Could not confirm paid order ${orderId} (${intent.id}); will retry next sweep.`, err);
+    }
 }
 
 // Bounds one checkout request; a basket normally has zero or one open order.

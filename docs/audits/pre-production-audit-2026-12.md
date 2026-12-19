@@ -1,0 +1,230 @@
+# Pre-production Audit — Aranya Ceylon — 2026-12-19
+
+Status legend: `pending` | `in-progress` | `done` | `skipped (reason)` | `decision` (owner decision needed)
+
+Audited: `Develop` content (worktree `kind-fermi-72c835`, identical tree to `origin/Develop` @ `5a3808f`).
+Mode: **audit only — no source code changed.** Fixing starts only after owner sign-off, one wave at a time.
+
+Session 1 produced findings #1–#24 and was cut off by the usage limit. Session 2 (same day) re-ran the seven code-slice
+audits (A–G), finished the live walkthrough, added a performance pass, and merged everything below.
+
+**Totals:** 0 Critical · 21 High · 78 Medium · 125 Low across the slice files, plus the 24 session-1 findings.
+Waves 1–10 below hold every High and the Mediums that matter for launch; **all remaining Medium/Low rows live in the
+detail files** and form Wave 11 (backlog). Severity is from the source file; wave order is by **launch risk**.
+
+Detail files (`docs/audits/pre-production-2026-12/`): `slice-A-auth-security.md` (A1–A13) ·
+`slice-B-money-path.md` (B1–B14) · `slice-C-catalog-admin-data.md` · `slice-D-storefront-logic.md` (D1–D17) ·
+`slice-E-storefront-ui.md` (83 rows) · `slice-F-admin-contract.md` (F1–F31) · `slice-G-ci-deps-env-launch.md`
+(33 rows + **§7 launch-day gap list**) · `walkthrough.md` (W1–W14, live + performance evidence).
+
+## Tooling evidence
+
+| Check | Result |
+|---|---|
+| `pnpm typecheck` | Pass (all workspaces) — needs `pnpm --filter @aranya/shared build` + `prisma generate` first on a fresh checkout |
+| `pnpm lint` | Pass, 0 warnings (`next lint` deprecated) |
+| `pnpm test:unit` (backend) | 667 / 667 pass |
+| `pnpm perf:test` (storefront) | 233 / 233 pass |
+| `pnpm audit --prod` | 47: 3 critical, 19 high, 19 moderate, 6 low |
+| Storefront production build | Pass. Shared JS 103 kB; every route 103–149 kB First Load JS |
+| Secrets in git (381 commits, all branches) | **None** — only `.env.example` files ever committed |
+| Live walkthrough | Backend + storefront from this worktree on the dev Neon DB (owner-approved `migrate deploy` of 10 pending migrations), Stripe test mode, PayHere sandbox, fake `audit+N@example.com` accounts |
+
+## Verdict
+
+**Not ready for production yet.** The code base is solid in the places that are hardest to get right — no SQL
+injection, price tampering, open redirect, SSRF or committed secret was found; webhook signatures, amount/currency
+binding, stock/coupon reservation, refresh-token rotation, CSRF/CSP and admin route gating all held up under review.
+What blocks launch is (1) two critical dependency advisories, (2) a deploy pipeline that has not successfully
+migrated production and can ship code ahead of its schema, (3) a paid Stripe order that is never confirmed if the
+webhook misses (reproduced live), (4) an admin API that returns password hashes, (5) an unproven LKR/PayHere path,
+and (6) production guards that silently fall back to development behaviour if `NODE_ENV` is not set.
+
+## Wave 1 — Release blockers (security, deploy, payment confirmation)
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 1 | Critical | `aranya-next/package.json` (next 15.5.27) | GHSA-2464-fhr4-w9xw: unauthenticated RCE in the Image Optimization API with SVG; plus Server Actions DoS. | Bump `next` ≥ 15.5.28; re-run build + browser smoke. | done (next + eslint-config-next 15.5.31; production build passes, shared JS unchanged at 103 kB) |
+| 2 | Critical | `backend/package.json` (express 4.22.1 → proxy-addr 2.0.7) | IP spoofing via IPv4-mapped IPv6 — client IP feeds every rate limiter. **This advisory is also why CI is red on every PR** (G: `ci.yml:55-67` security-audit step), so nothing new can reach `main`'s migrate step. | Bump Express (or pnpm override `proxy-addr >=2.0.8`); confirm CI goes green. | done (express 4.22.3 + overrides proxy-addr ^2.0.8, cross-spawn@7 ^7.1.2; CI critical gate exit 0; trust proxy is a hop count — unaffected) |
+| 25 | High | `.github/workflows/deploy.yml:43-53`; run 37314186907 | Last production deploy (2026-10-05, `main` 5a3808f) **failed at "Run database migrations"**; PR #187 unmerged. Production schema state is unknown. Live evidence: the dev DB was **10 migrations behind** and every login returned 500 (W1). | Owner: run `prisma migrate status` against prod; merge #187; re-run deploy; record result. | in-progress — owner (root cause found: all 3 latest deploys failed with Prisma **P1013 "scheme is not recognized"** — the `DATABASE_URL` and/or `DIRECT_DATABASE_URL` GitHub secret value is malformed, not the code. Steps: re-save both secrets as bare `postgresql://…` strings (no quotes/spaces/`psql` prefix); merge PR #187 (fail-fast check naming the bad secret); `prisma migrate status` on prod; re-run Deploy) |
+| 26 | High | `.github/workflows/deploy.yml:7-53` | The CI "gate" is not a gate: Railway deploys on the push itself, so new code can go live when CI fails and **before** `migrate deploy` runs. The storefront is not deployed by any workflow. | Turn on Railway "wait for CI" (or deploy from the workflow), run migrations as a pre-deploy step, add branch protection (#83). | decision — owner (Railway dashboard, not repo: turn on "Wait for CI"; set pre-deploy command `pnpm --filter @aranya/backend exec prisma migrate deploy`, then drop the Actions migration step; branch protection is #83. No `railway.json` added — it would override service settings that cannot be seen from the repo) |
+| 27 | High | `backend/src/controllers/admin/order.admin.controller.ts:162,183,215` | **`PATCH /admin/orders/:id` returns the customer's full `User` row — `passwordHash`, `twoFactorSecret`, recovery-code hashes.** `include:{user:true}` → `res.json({order})`, no global omit. GET routes verified clean (F29). | `include: { user: { select: { id, name, email } } }` (or Prisma `omit`); add a test that no response contains `passwordHash`. | done (shared `ORDER_RESPONSE_INCLUDE` selects id/name/email; 2 regression tests) |
+| 28 | High | `backend/src/services/pending-order.service.ts:62`, `jobs/scheduler.ts:147` | **A paid Stripe order stays PENDING forever if the webhook misses — reproduced live** (Stripe PI `succeeded`, 3399 cents; order PENDING; no log). The sweep returns early for "settling" before the 24 h force rule, every 10 min, silently (B2/W4). | Sweep confirms a `succeeded` intent through the same checks as the webhook; log + alert on paid-but-pending > 15 min. | done (sweep confirms a `succeeded` intent via shared `settleSucceededStripeIntent` — same amount/currency/intent checks as the webhook; never cancels it; console.warn/error on every hit; 3 tests) |
+| 29 | Medium→launch | `backend/src/config/env.ts:21,31,51,87,147-152`; `backend/.env.example:3`; `auth.controller.ts:97` | **Every production guard keys on `NODE_ENV`, which defaults to `development`.** A deploy without it boots with **stub payments (`/checkout/stub/complete` marks any order PAID for free)**, the dev JWT/cookie secrets that are in this public repo, CORS reflecting any origin, and **auto-verified sign-ups** (G-ENV-1, B14, walkthrough). | Fail closed: refuse to start unless `NODE_ENV` is set explicitly; key guards on an explicit `APP_ENV`; `.env.example` → `production` comments. | done (`NODE_ENV` required — unset/misspelled refuses to boot; dev secret fallbacks only for explicit development/test; `.env.example` documented; 5 tests. Correction: CORS (`browserCors`) and sign-up auto-verify already failed closed — both relax only on an exact `development` — so the real exposure was stub payments + dev secrets. Owner: confirm the prod host sets `NODE_ENV=production`) |
+| 30 | Medium→launch | `backend/src/config/env.ts:64-71,105-121` | Live mode only checks that Stripe keys exist — `sk_test_`/`pk_test_` pass with `PAYMENTS_MODE=live`, so real orders could be marked PAID with test cards (G-ENV-2). | In production require `sk_live_`/`pk_live_` and `PAYHERE_MODE=live` when `PAYMENTS_MODE=live`. | done (production live mode refuses `sk_test_`/`pk_test_` and `PAYHERE_MODE=sandbox`; mismatched Stripe pair always refused; `rk_live_` accepted; staging opt-in `PAYMENTS_ALLOW_TEST_KEYS=true` warns at boot; 7 tests) |
+
+**Wave 1 result (2026-12-19, branch `claude/wave1-release-blockers` off `Develop`, uncommitted):** 6 of 8 fixed in code; #25/#26 are owner actions (GitHub secrets, Railway dashboard).
+
+**Wave 1 test gate: PASSED. All 8 checks ran; none skipped.**
+
+| # | Check | Result |
+|---|---|---|
+| 1 | `pnpm test:unit` | ✅ 683/683, up from 667 (+16 new) |
+| 2 | Storefront/BFF regression suite | ✅ 233/233 |
+| 3 | `pnpm test:integration` (disposable local PostgreSQL 18.4, all migrations applied) | ✅ 20/20 |
+| 4 | `pnpm test:e2e` (Playwright checkout) | ✅ 4/4 |
+| 5 | `pnpm typecheck`, `pnpm lint` | ✅ clean |
+| 6 | Production builds: shared, backend, storefront (Next 15.5.31) | ✅ all pass; storefront shared JS unchanged at 103 kB |
+| 7 | `pnpm audit --audit-level=critical --prod` (CI gate) | ✅ exit 0. Prod audit is now 0 critical / 13 high, down from 3 / 19; the remaining highs are Wave 10 #3. |
+| 8 | Live checks in the running app | ✅ see below |
+
+Live checks:
+- The real server refuses to boot with `NODE_ENV` unset.
+- Local dev boots normally.
+- A real `PATCH /admin/orders/:id` response carries `user {id,name,email}` only, with no secret fields.
+
+## Wave 2 — Money and orders
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 4 | High | `aranya-next/src/components/admin/AdminOrders.tsx:23-31` | Admin order view shows only city + country — no street, name, phone, postcode, gift wrap/note; guests shown as "Guest"; LKR orders converted to USD. **Confirmed live** ("Testville, US"). | Render full address + phone + gift details; amounts in the order's own currency. (Markup addition — sign-off.) | pending |
+| 31 | High | PayHere configuration | **PayHere sandbox rejects the payment ("Unauthorized payment request — merchant's error").** The LKR money path has never completed end to end. Hash formula verified (B), so the domain/secret pairing is the likely cause (W8). | Owner: authorise the dev domain in the PayHere sandbox portal; before launch generate the live secret for the production domain and complete one real LKR order incl. notify_url. | decision |
+| 32 | High | `aranya-next/src/lib/market.ts:46-47` vs `backend/src/middleware/market.ts:36-39`; `CartContext.tsx:270` | **Storefront and API pick different markets for a cookie-less Sri Lankan visitor** in the documented prod config (Cloudflare + `MARKET_COOKIE_SECRET` + `TRUST_CLOUDFLARE`): page shows USD, API uses LKR, **every add-to-cart is rejected and silently rolled back** (D1). | One market resolver (storefront reads the same country header), and `CartContext` adopts the market the cart API returns. | pending |
+| 33 | Medium | `backend/src/controllers/webhook.controller.ts:50` | Payment-confirmation transaction uses Prisma's 5 s default and ~40 sequential round trips for a gift-box order; with the API far from Singapore it times out on every retry and the paid order never confirms (B13). Measured: 1 DB round trip ≈ 90 ms from Sri Lanka (W13). | Host the API in ap-southeast-1; set an explicit `timeout`; batch the per-component lookups. | pending |
+| 34 | Medium | `backend/src/controllers/admin/order.admin.controller.ts:244-260` | An order already refunded at Stripe (dashboard refund, or retry after the 24 h idempotency window) can't be reconciled — every Stripe error → 502, order stays PAID and can still be shipped (B1). | Treat `charge_already_refunded` as success and record the refund; add a "mark refunded" admin action. | pending |
+| 35 | Medium | `aranya-next/src/components/admin/AdminOrders.tsx` | Refund card shown on PENDING/SHIPPED/DELIVERED (backend refunds only PAID/PROCESSING); PENDING orders offer Paid/Processing/Shipped/Delivered/Fulfilled but can't be cancelled. **Confirmed live** on the stuck order — the admin has no working action (F3, F4). | Show only actions the API accepts per status; add "Cancel unpaid order". (Sign-off.) | pending |
+| 36 | Medium | `/checkout/success`; cart | After paying, **the basket still holds the paid items** until the webhook lands, next to "we're confirming your order" — one click from paying twice; success page shows the raw DB id, not `AC-XXXXXX` (W5, D5). | Lock/clear the client cart once `confirmPayment` succeeds; show the `AC-` number. | pending |
+| 37 | Medium | `components/checkout/StripePaymentForm.tsx`, `CheckoutClient.tsx` | "Pay now" amount recomputed on every render, and the USD/LKR toggle stays live on the payment step (button can show Rs while Stripe charges USD); total stays discounted after a coupon is rejected (D2, D12, B7). | Take the amount from the PaymentIntent response; hide the market toggle during payment; refetch totals when `cart.promo` changes. | pending |
+| 38 | Medium | `backend/src/services/stripe.service.ts` (PaymentIntent create) | `automatic_payment_methods` without `allow_redirects:'never'` and no `return_url` — any redirect-based method enabled in the Stripe Dashboard fails (D3, likely). | Set `allow_redirects:'never'` or pass `return_url`. | pending |
+| 39 | Medium | `backend/src/jobs/outboxWorker.ts:135-141` | With `OUTBOX_ENABLED=true`, failed emails leave no log and no `EMAIL_SEND_FAILED` audit row — a bad Resend key silently dead-letters every confirmation (B3). | Log + audit on failure; alert on dead-letter count. | pending |
+
+## Wave 3 — Sign-in, accounts and admin access
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 40 | High | `components/AuthContext.tsx:106`; `components/account/AccountClient.tsx:15` | **Sign-in errors are never shown on `/account`** — `signIn` sets global `loading`, the gate unmounts and remounts blank: wrong password, unverified, 2FA-required, 429 and 500 all look like "nothing happened". Reproduced live (W2). | Local `submitting` state in the gate; keep the gate mounted. No visual change. | pending |
+| 41 | High | `aranya-next/src/components/admin/AdminGate.tsx:14,66-73` | **Console sign-in has no 2FA code field** (confirmed live) — any admin who enrols is locked out; enrol/disable/reset have no screens (F1, F2). | Add the code step on `TWO_FACTOR_REQUIRED`; add setup/disable screens. (Sign-off.) | pending |
+| 42 | Medium | `backend/prisma/seed.ts:359-368`; `admin.routes.ts:64-69` | **No way to create the first SUPERADMIN** — user management and 2FA reset unreachable at launch without hand SQL (A8, C, G). | Owner decision: seed/CLI command that creates SUPERADMIN(s) — ideally two. | decision |
+| 43 | Medium | `backend/src/controllers/two-factor.controller.ts`; user admin controller | 2FA setup/enable need no password; role change / suspend / reset-2FA need no step-up — one stolen 15-min token can enrol the attacker's authenticator or promote their own account (A1, A2). | Require password (+ code when enabled) on these routes. | pending |
+| 44 | Medium | `backend/src/middleware/rateLimit.ts` (`loginLimiter`) | Password and TOTP guessing limited per IP only — no per-account lockout or delay (A3). | Per-email counter with exponential delay. | pending |
+| 45 | Medium | `backend/prisma/seed.ts:343-369`; `seed-catalog.ts`, `seed-gifts.ts`, `seed-recipes.ts` | Seeding prod from a dev machine creates the admin with the **public** password `dev-only-admin-change-me` (re-running can't fix it); seed scripts re-activate archived products, reset gift stock to 999, add demo products with ORGANIC/FAIR_TRADE claims. (Dev DB admin password verified **not** default.) | Guard seeds on the target DB (explicit `--allow-prod` + confirm); never default a password. | pending |
+| 46 | High | `aranya-next/src/components/admin/AdminProducts.tsx:58-62` | **DRAFT products show as Active + Visible, and the next save publishes them**; gift-set backing products `gift-<slug>` appear as editable products, so one edit puts a gift box in the catalogue (F7, F22 — code verified). | Map DRAFT → Draft, `visible = status === 'ACTIVE'`; hide `gift-*` backing products from the list. | pending |
+| 47 | Medium | `SignedOutGate.tsx:104`, admin `makeError` | Validation errors show only "Validation failed" — the API's per-field messages (e.g. the 4 password rules) are dropped, on register and every admin form (W3, F16). | Surface `errors[].message`. | pending |
+
+## Wave 4 — Customer-facing breakage (things that look broken or fake)
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 48 | High | `components/Navbar.tsx:96-170`; `app/globals.css` | **No mobile navigation**: at 375 px the header runs to x=904 — **Cart, Account and search are unreachable on phones** (confirmed live, W12). | Mobile menu — needs owner design sign-off. | decision |
+| 49 | High | `lib/account-data.ts:332`; `AccountDashboard.tsx:171`; `AccountTracking.tsx:228` | Every open order shows **"Arriving undefined"**; cancelled/refunded orders read as live tracking; unpaid PENDING orders show as "Processing / payment received" (E, D6 — code verified). | Real ETA or omit the phrase; correct status mapping. | pending |
+| 50 | High | `aranya-next/src/lib/api/read-failure.ts:4-6` | **A 429 (or any 4xx except 404) on a server read renders the demo catalogue** — fake prices/ratings, unbuyable. All server reads share one 120/min limiter bucket, so traffic can trigger it (D11 + E — code verified). | Re-throw every non-404 failure in production; exempt the storefront server from the global limiter (signed identity). | pending |
+| 51 | High | `app/(storefront)/products/[slug]/page.tsx:70-112`; `lib/pd-content.ts` | **The product's real description is never shown** — story, meta description and JSON-LD come from a hard-coded table for 6 spices; others get a generic template with invented flavour bars. | Render `product.description`; keep `pd-content` only as fallback. | pending |
+| 52 | High | `components/primitives/ImageSlot.tsx:37-50`; Blog/Recipe schema | **"Drop the … photo" authoring placeholders show to customers** for any journal post or recipe created in the console (no image field) (E, F19). | Add image fields + upload; neutral fallback image. | pending |
+| 53 | Medium | `components/recipes/RecipesClient.tsx`; `components/marketing/GiftsClient.tsx` | `/recipes` and `/gifts` **crash when their list is empty**. | Empty states. | pending |
+| 54 | Medium | `AccountDashboard.tsx:430-481`; `lib/api/request-deadline.ts:16` | Account page: failed wishlist shows **demo items** (with a hard-coded 4.8 rating, LKR with "$"); failed orders show **"0 orders"** with no error. Live: first reads after idle took > 8 s → 504 twice (W6, D9, D10, E). | Error + retry states; never show demo data outside demo mode. | pending |
+| 55 | Medium | `components/account/*` reorder | "Reorder" puts wrong prices in the cart (2.3× for 250 g, 0.6× for 50 g, stale /148 FX); other-market lines silently dropped (D7). | Re-resolve variants from the API. | pending |
+| 56 | Medium | `backend/src/services/product.service.ts:146-151`; `Editorial.tsx:135` | `GET /products/:slug` exposes reviewers' **full names and user ids** (and order ids); PDP shows the full name — goes live with the first approved review (C). | Use the "Amara W." projection used by `/reviews`. | pending |
+
+## Wave 5 — Honesty, legal and business content (mostly owner decisions)
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 5 | High | `BuyBox.tsx:88,128,187`; `lib/cart.ts:182-186` | "Whole quills / Freshly ground" choice is silently dropped — customer picks ground, receives whole. | Remove the selector or model grind end to end. | decision |
+| 6 | High | `components/home/Heritage.tsx:66` | Newsletter signup is fake ("check your inbox", nothing sent). | Hide or wire to a real endpoint. | decision |
+| 7 | High | `SignedOutGate.tsx:126-129`; `legal-content.tsx:32,52` | "Harvest Club" loyalty points promised (incl. privacy policy); no backend. | Remove claims or build. | decision |
+| 8 | Medium | `gifts/page.tsx:11`; `GiftsClient.tsx:132`; `cart.service.ts:24` | "Complimentary gift wrap" vs $4.50 / Rs 400 charged. | Align copy or pricing. | decision |
+| 10 | Medium | Footer, badges, buy box | Unverified claims: "Organic — EU & USDA", "GI Certified", "Ships in 24 hours", "Tracked & insured", "256-bit SSL". | Owner confirms each; remove untrue ones. | decision |
+| 57 | High | `components/legal/legal-content.tsx` | **Legal pages are unreviewed template copy** ("review with counsel before publishing"): cookie policy promises a banner and preferences link that don't exist, lists cookies the site doesn't set; **no legal entity name or address**. | Counsel review; owner supplies entity details. | decision |
+| 58 | High | `ContactClient.tsx`, `SupportCommon.tsx`, `ShippingClient.tsx`, `WholesaleClient.tsx` | Contact details look like placeholders and disagree ("+94 81 249 0000" as phone and WhatsApp on 4 pages; "No. 24, Spice Garden Road"; mailboxes that may not exist). | Owner supplies real details; one shared constant. | decision |
+| 59 | Medium | `GiftsClient.tsx:86-93`; `lib/gifts-data.ts` | Gift "Save X%" strike-through price computed from the static demo catalogue (reference-pricing compliance risk). | Compute from live component prices or remove. | decision |
+| 60 | Medium | `WholesaleClient.tsx:309-312`; `wholesale.controller.ts:26-48` | Wholesale form's only checkbox is required **and signs applicants up for marketing**; success screen claims "We've emailed a copy" (nothing sent). | Separate optional consent; fix copy or send the copy. | decision |
+| 61 | Low→legal | `schema.prisma:118` | Oct #25 still open, **confirmed live**: new accounts get `newsletterOptIn: true` with no checkbox shown; abandoned-cart mail ignores it, no unsubscribe link. | Default `false`, honour flag, add unsubscribe. | decision |
+
+## Wave 6 — Performance
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 62 | High | `components/home/HomeHero.tsx`, `HeroCanvas`; `public/media/*/hero/` | **Homepage hero = 192 frames: 53.8 MB desktop / 28.8 MB mobile.** Measured (prod build): load 2.2 MB / 1.5 MB, then **one scroll through the hero downloads 23 MB desktop / 21 MB real network on mobile**. Reduced-motion and Save-Data are handled, but default visitors pay full cost (W11). | Owner decision (visual): fewer/lighter frames (~400 KB → 60–80 KB each), a short video instead of stills, or poster-only on small screens / slow connections. | decision |
+| 63 | Medium | Hosting; `product.service.ts`, gift/search services | One DB round trip ≈ 90 ms from here; `/products` ≈ 380 ms, PDP ≈ 330 ms, `/gifts` ≈ 300 ms (3–4 sequential queries). Acceptable only with the API in ap-southeast-1 next to Neon (W13; same root as #33). | Host API in Singapore; `Promise.all` independent queries. | pending |
+| 64 | Medium | Neon compute; `lib/api/request-deadline.ts:16` | Cold start: first reads after idle > 8 s (504), then 4.8 s, then 0.45 s; `create-intent` ~10 s (W6, likely Neon autosuspend). | Disable autosuspend on the prod compute (or keep-warm ping); measure from the chosen region. | pending |
+| 65 | Medium | `backend/src/controllers/search*`; unused `pg_trgm` index | **Search has no typo tolerance** — cinamon / cardamon / tumeric / peper → 0 results (W14). | Trigram fallback ("Did you mean …") when FTS returns nothing. | pending |
+| 66 | Medium | `backend/prisma/schema.prisma` vs migrations | `Product_searchVector_idx` and the trigram index aren't declared in the schema — the next `prisma migrate dev` drops search again (as Oct PERF-01); CI has no drift check (C). | Declare via `@@index(..., type: Gin)` / `Unsupported`; add `migrate diff --exit-code` to CI. | pending |
+
+What is fine: route JS bundles 103–149 kB; storefront TTFB 6–25 ms on the production server (caching works); desktop
+LCP 1.1 s, CLS 0.000; featured/bestsellers/categories served from cache in 2 ms. **Run PageSpeed/Lighthouse on the real
+domain at launch** — mobile paint metrics could not be captured here.
+
+## Wave 7 — Checkout and sign-in usability / accessibility
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 11 | Medium | `CheckoutClient.tsx` | Validation shows one error at a time, far from the field; no focus move, `aria-invalid` or live region. | Validate all; inline messages; focus first invalid; `role="alert"`. | pending |
+| 12 | Medium | Checkout, sign-in, register, contact | No `autocomplete` / `name` attributes — autofill and password managers don't work. | Add attributes (no visual change). | pending |
+| 13 | Medium | `SignedOutGate.tsx`, `CheckoutClient.tsx`, `Heritage.tsx`, `Navbar.tsx` | Labels not associated with inputs (password's name is "••••••••"; search/newsletter unlabelled). | `htmlFor`/`id` or `aria-label`. | pending |
+| 14 | Medium | `CartDrawer.tsx:141-144` | Gift-wrap "checkbox" is a clickable `<span>`. | Real checkbox, same look. | pending |
+| 15 | Low | `CheckoutClient.tsx:756` | "terms & privacy policy" not linked. | Link them. | pending |
+| 67 | Medium | `CheckoutClient.tsx` | Returning from PayHere (Back / "Go Back") **wipes every checkout field**; each attempt creates another PENDING order (W9). | Persist form to `sessionStorage`; reuse the open order for the same cart. | pending |
+| 68 | Low | LKR checkout District | District defaults to "Colombo" whatever city is typed (W10). | "Select district" + required. | decision |
+| 69 | Medium | `components/cart/SignInModal.tsx:72-89` | Header Account modal has no "Forgot password?" (E). | Add the link to the existing flow. | pending |
+| 70 | Medium | `CartDrawer.tsx:168`; promo logic | Every rejected code says "That code isn't valid. Try CEYLON10." — a code that may not exist; backend's reason discarded; hard-coded 10% estimate (E, D13). | Show the API's message; drop the suggestion. | pending |
+
+## Wave 8 — Catalogue, navigation and SEO
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 9 | Medium | `components/home/Sections.tsx:74-78` | Homepage categories hard-coded with fake counts and non-existent categories. | Drive from `/categories`. | pending |
+| 16 | Medium | `Stars.tsx` usage | Every product shows "0.0 (0)"; counts include PENDING/REJECTED reviews ("0.0 (5)" possible). | Hide until approved reviews exist; count approved only. | pending |
+| 17 | Medium | `Footer.tsx`, `ContactClient.tsx:217-219` | Social icons and "Get directions" → `#`; category links unfiltered; "Track Order" guest-unusable. | Real URLs or remove. | pending |
+| 18 | Medium | `app/layout.tsx`, `SiteChrome.tsx` | No `<main>`, no skip link; homepage has no `<h1>`. | Add (no visual change). | pending |
+| 19 | Low | header buttons, inputs | `outline: none` with no replacement. | `:focus-visible` style. | pending |
+| 20 | Medium | `Navbar.tsx:121-124` | Top-strip market switcher is not operable (E upgrades #20). | Real button/select. | pending |
+| 71 | Medium | `components/cards/Cards.tsx`; `BuyBox.tsx:87` | Cards never show sold-out ("Add to Cart" always enabled); PDP defaults to 100 g even when there is no 100 g variant; card wishlist heart is local-only. | Drive from variant stock/availability. | pending |
+| 72 | Medium | `BuyBox.tsx:18-29`; `lib/spice-data.ts:75-80`; `CategoriesClient.tsx:16-23` | Breadcrumb hard-coded "Whole Spices" for every product; badge text derived falsely; `/categories` renders a hard-coded list of three. | Use real category data. | pending |
+| 73 | Medium | `Editorial.tsx:172` | "Write a review" button does nothing (API exists). | Wire or hide. | pending |
+| 74 | Medium | `Footer.tsx:84-85`; `CartContext.tsx:235-247` | One tap on the footer USD/LKR pill empties the basket without warning. | Confirm before switching when the basket isn't empty. | pending |
+| 75 | Medium | `products/[slug]/page.tsx:86-107` | Product JSON-LD incomplete/misleading for rich results (price/availability/brand). | Build from live variant data. | pending |
+| 21 | Low | PDP ≤ 1024 px | Add to Cart ~2 screens below gallery. | Owner decision (layout). | decision |
+| 22 | Low | `HomeHero.tsx` | `next/image fill` inside a sticky parent (console warning). | Relative wrapper. | pending |
+
+## Wave 9 — Admin console
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 76 | Medium | `AdminProducts.tsx` tabs | "Ground & Powders" tab never matches (category is "Ground") (F8). | Match on category slug. | pending |
+| 77 | Medium | `AdminProducts.tsx` | Existing product images never shown; delete/reorder APIs have no UI (F9). | Gallery with delete/reorder. (Sign-off.) | pending |
+| 78 | Medium | `AdminBlog.tsx` | Editing a post replaces all tags with the first one; author picker / "Feature this post" / cover image save nothing; if the body fails to load the editor shows empty and saving overwrites the article (F13, F14, F15). | Send full tags; remove or wire dead fields; block save when body failed to load. | pending |
+| 79 | Medium | `AdminRecipes.tsx`, `AdminGifts.tsx` | Save errors shown behind the open editor; no "saving" state, so a double click creates duplicates (F18, F20). | Inline error; disable while saving. | pending |
+| 80 | Medium | admin dashboard | When dashboard data fails/loads, a real admin sees **made-up demo numbers** with no error (F23; same class as Oct BUG-20). | Skeleton + error/retry. | pending |
+| 81 | Low | auth / 2FA controllers | Failed admin sign-ins, failed 2FA, recovery-code use, 2FA setup and password resets not in the audit log (A10). | Audit them. | pending |
+
+## Wave 10 — Repository, CI and configuration hygiene
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 3 | High | lockfile | Other prod advisories (body-parser, path-to-regexp, multer, ws, dompurify, undici, zod 3 → needs major). | One dependency PR + overrides; decide zod 4 separately. | pending |
+| 82 | Medium | GitHub settings | **Public repo** with no branch protection on `main`/`Develop`; secret scanning, push protection and Dependabot security updates off; prod DB secrets are repo-wide, not environment-scoped. | Owner: enable all four (free). | decision |
+| 83 | Medium | `env.ts:50`; `email.service.ts` | `FRONTEND_URL` falls back to localhost in production (email links, PayHere return URLs); `RESEND_API_KEY`/Cloudinary not required at boot (G-ENV-3/4). | Require in production. | pending |
+| 84 | Medium | `backend/package.json`, `prisma.config.ts` | Seeding and migrations need devDependencies (`prisma`, `tsx`); seed hook uses `npx tsx`. | Move to dependencies or a release image step. | pending |
+| 85 | Medium | `aranya-next/src/app`, `public/` | No favicon, app icon or web manifest. | Add (owner supplies artwork). | decision |
+| 86 | Medium | `aranya-next/playwright.config.ts`, `e2e/` | The only browser test runs against `next dev` with a mocked backend. | One e2e against built app + real API (test Stripe). | pending |
+| 23 | Low | `aranya-next/package.json` | `next lint` deprecated. | ESLint CLI. | pending |
+| 24 | Low | engines / `.nvmrc` | Node `>=22 <23` required; this machine runs 24. | Install 22 or widen after testing. | pending |
+
+## Wave 11 — Backlog (remaining Medium + all Low)
+
+Everything not listed above stays in the slice files with its own ID (A4–A7, A9, A11–A13; B4–B12; C lows; D4, D8,
+D10, D13–D17; ~60 E rows; F5–F6, F10–F12, F17, F21, F24–F28, F30–F31; G lows). Work them slice by slice after Waves
+1–10, owner choosing order.
+
+## Launch-day checklist (outside the code)
+
+See `slice-G-ci-deps-env-launch.md` §7 (28 items with sources). The critical ones: choose and provision hosting (API
+in ap-southeast-1); separate production Neon project with PITR + a rehearsed restore; Stripe live keys + webhook
+endpoint with all 5 events; PayHere live merchant + domain secret (#31); Resend domain SPF/DKIM/DMARC; DNS/SSL/
+Cloudflare origin lock + `TRUST_CLOUDFLARE`; error tracking + uptime monitoring; post-deploy smoke script; written
+rollback plan; SUPERADMIN creation (#42); legal review (#57); one real purchase per market on real devices.
+
+## Housekeeping from this audit (undo when done)
+
+- Dev DB: test accounts `audit+1@example.com` (**promoted to SUPERADMIN — demote or delete**) and `audit+2@example.com`;
+  test orders `cmxtuj146000bj8txn5a0ikmz` (Stripe test, paid at Stripe, PENDING locally) and one PayHere PENDING order.
+- Dev DB: 10 migrations applied 2026-12-19 (owner-approved) — permanent, intended.
+- Main checkout `.claude/launch.json`: temporary `audit-backend`, `audit-frontend`, `audit-frontend-prod` entries —
+  remove when the audit ends.
+- Worktree `aranya-next/.next` now holds a production build (harmless; `next dev` rebuilds).
+
+## Known still-open items from the October report (not repeated above)
+
+#5 BFF identity enforcement, #16, #17, #38 viewCount, #45 customer comms, #46 error monitoring, #48 single-instance,
+#52 media in git, #55/#60 deploy docs + hosting decision, #64, #65 e2e coverage; deploy secret `DIRECT_DATABASE_URL`
+malformed (the cause of #25's failed run).

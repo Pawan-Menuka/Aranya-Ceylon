@@ -25,5 +25,17 @@ Ceylon tea / spice e-commerce storefront managed as a single pnpm workspace.
 
 ## Workflow conventions
 - Audit/fix cycles use the indexed artifacts under `docs/`: findings are numbered and severity-ranked, fixes proceed one wave/phase at a time with user sign-off between waves, and the artifact's status column is updated after each wave.
+- **Wave test gate (mandatory after every wave, before the next one starts):** once a wave's fixes are in, run every check below and record the results in the report under that wave. All of them must pass. A failure blocks the next wave until it is fixed. A check that cannot run must be named in the report and the reply, with the reason; never skip one quietly. Run from the repository root:
+  1. `pnpm test:unit`: backend unit tests (Vitest).
+  2. `node backend/node_modules/vitest/vitest.mjs run --config scripts/performance/vitest.config.ts`: storefront/BFF regression suite.
+  3. `pnpm test:integration`: PostgreSQL integration tests.
+     - Run them against a disposable local database: scoop PostgreSQL `initdb`/`pg_ctl`.
+     - Set `DATABASE_ADAPTER=pg` and point `DATABASE_URL`/`DIRECT_URL` at that database, then run `prisma migrate deploy` first, as CI does.
+     - Never use the Neon database.
+  4. `pnpm test:e2e`: Playwright checkout tests.
+  5. `pnpm typecheck` and `pnpm lint`. Don't pipe them, and use a long timeout.
+  6. Production builds: `pnpm --filter @aranya/shared build`, `pnpm build:backend`, `pnpm --filter aranya-ceylon-storefront build`.
+  7. `pnpm audit --audit-level=critical --prod`: the same security gate CI runs.
+  8. A live check of each changed behaviour in the running app with the preview tooling: the API, the storefront, and admin where touched.
 - Verify frontend changes yourself with the preview tooling (launch.json `frontend`) — never ask the user to check manually.
 - The user's own dev server runs from `D:\GitHub\Aranya-Ceylon`, not the Claude worktree: your changes are invisible to them until merged/pulled. Say so when they ask why something "didn't change".
