@@ -16,7 +16,7 @@ import { ImageSlot } from "../primitives/ImageSlot";
 function PostImage({ post, ratio = "3 / 2", radius = 9, featured = false }: { post: Post; ratio?: string; radius?: number; featured?: boolean }) {
   return (
     <div style={{ position: "relative", borderRadius: radius, overflow: "hidden", aspectRatio: ratio }}>
-      <ImageSlot id={post.slot} shape="rect" fit="cover" priority={featured} sizes={featured ? "(max-width: 860px) calc(100vw - 80px), (max-width: 1280px) calc(55vw - 50px), 644px" : "(max-width: 600px) calc(100vw - 80px), (max-width: 860px) calc(50vw - 55px), (max-width: 1280px) calc(33vw - 53px), 374px"} placeholder={`Drop a ${post.category.toLowerCase()} photo`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+      <ImageSlot id={post.slot} src={post.image} shape="rect" fit="cover" priority={featured} sizes={featured ? "(max-width: 860px) calc(100vw - 80px), (max-width: 1280px) calc(55vw - 50px), 644px" : "(max-width: 600px) calc(100vw - 80px), (max-width: 860px) calc(50vw - 55px), (max-width: 1280px) calc(33vw - 53px), 374px"} placeholder={`Drop a ${post.category.toLowerCase()} photo`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
       <div style={{ position: "absolute", inset: 0, background: `linear-gradient(155deg, ${post.accent}33, ${post.accent}aa)`, mixBlendMode: "multiply", pointerEvents: "none" }} />
     </div>
   );

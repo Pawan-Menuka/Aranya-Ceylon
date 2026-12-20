@@ -55,7 +55,7 @@ export async function generateMetadata({ params: paramsPromise }: { params: Prom
     title: recipe.title,
     description: recipe.dek,
     alternates: { canonical: `/recipes/${recipe.slug}` },
-    openGraph: { title: recipe.title, description: recipe.dek, type: "article" },
+    openGraph: { title: recipe.title, description: recipe.dek, type: "article", ...(recipe.image ? { images: [recipe.image] } : {}) },
   };
 }
 
@@ -82,6 +82,7 @@ export default async function RecipeDetailPage({ params: paramsPromise }: { para
     recipeIngredient: recipe.ingredients.flatMap((g) => g.items),
     recipeInstructions: recipe.method.map((step) => ({ "@type": "HowToStep", text: step })),
     author: { "@type": "Organization", name: "Aranya Ceylon" },
+    ...(recipe.image ? { image: recipe.image } : {}),
   };
 
   return (

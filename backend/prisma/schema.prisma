@@ -465,6 +465,10 @@ model Blog {
   viewCount   Int        @default(0)
   seoTitle    String?
   seoDesc     String?
+  // Cover photo uploaded from the console (audit #52). publicId lets a replaced
+  // or removed cover be deleted from Cloudinary; it is never sent to visitors.
+  imageUrl      String?
+  imagePublicId String?
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt
 
@@ -490,6 +494,9 @@ model Recipe {
   ingredients Json       // IngredientGroup[] = [{group?: string, items: string[]}]
   method      Json       // string[] of numbered steps
   tips        Json       // string[] of cook's tips
+  // Cover photo uploaded from the console (audit #52); publicId stays server-side.
+  imageUrl      String?
+  imagePublicId String?
   status      BlogStatus @default(PUBLISHED)
   createdAt   DateTime   @default(now())
   updatedAt   DateTime   @updatedAt

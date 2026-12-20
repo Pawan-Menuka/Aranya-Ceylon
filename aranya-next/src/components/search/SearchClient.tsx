@@ -43,7 +43,7 @@ function PostResult({ post, tokens }: { post: Post; tokens: string[] }) {
   return (
     <Link href={"/journal/" + post.slug} onMouseEnter={() => setH(true)} onMouseLeave={() => setH(false)} style={{ display: "flex", gap: 18, alignItems: "center", textDecoration: "none", padding: "16px 16px", borderRadius: 10, background: h ? "var(--surface)" : "transparent", transition: "background .15s" }}>
       <div style={{ width: 116, height: 80, flex: "0 0 auto", borderRadius: 8, overflow: "hidden", position: "relative" }}>
-        <ImageSlot id={post.slot} shape="rect" fit="cover" sizes="(max-width: 720px) calc(100vw - 80px), (max-width: 1024px) calc(50vw - 50px), (max-width: 1280px) calc(25vw - 35px), 284px" placeholder="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+        <ImageSlot id={post.slot} src={post.image} shape="rect" fit="cover" sizes="(max-width: 720px) calc(100vw - 80px), (max-width: 1024px) calc(50vw - 50px), (max-width: 1280px) calc(25vw - 35px), 284px" placeholder="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
         <div style={{ position: "absolute", inset: 0, background: `linear-gradient(155deg, ${post.accent}33, ${post.accent}aa)`, mixBlendMode: "multiply", pointerEvents: "none" }} />
       </div>
       <div style={{ flex: 1, minWidth: 0 }}>

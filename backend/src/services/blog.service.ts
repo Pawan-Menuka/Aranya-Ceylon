@@ -11,7 +11,7 @@ export async function listPublishedBlogs(limit = 10, cursor?: string) {
             select: {
                 id: true, title: true, slug: true,
                 tags: true, publishedAt: true,
-                seoDesc: true, viewCount: true,
+                seoDesc: true, viewCount: true, imageUrl: true,
             },
         });
     } catch (err) {
@@ -29,6 +29,8 @@ export async function listPublishedBlogs(limit = 10, cursor?: string) {
 export async function getBlogBySlug(slug: string) {
     const blog = await prisma.blog.findUnique({
         where: { slug, status: 'PUBLISHED' },
+        // The Cloudinary id only matters to the console that replaces the cover.
+        omit: { imagePublicId: true },
     });
 
     if (blog) {

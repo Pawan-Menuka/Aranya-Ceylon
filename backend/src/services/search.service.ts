@@ -21,7 +21,7 @@ export async function searchPublic(filters: PublicSearchInput, market: Market) {
         getProductCards(productVisible.map(row => row.id), market),
         journalVisible.length ? prisma.blog.findMany({
             where: { id: { in: journalVisible.map(row => row.id) }, status: 'PUBLISHED' },
-            select: { id: true, title: true, slug: true, tags: true, publishedAt: true, seoDesc: true, viewCount: true },
+            select: { id: true, title: true, slug: true, tags: true, publishedAt: true, seoDesc: true, viewCount: true, imageUrl: true },
         }) : Promise.resolve([]),
     ]);
     const journalById = new Map(journal.map(post => [post.id, post]));

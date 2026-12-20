@@ -101,6 +101,8 @@ export interface Blog {
   viewCount: number;
   seoTitle?: string;
   seoDesc?: string;
+  // Cover photo uploaded from the console (audit #52).
+  imageUrl?: string | null;
 }
 
 interface OrderItem {

@@ -13,6 +13,8 @@ export interface Recipe {
   course: string;
   accent: string;
   slot: string;
+  // Uploaded cover photo; when absent the curated slot photo (if any) shows.
+  image?: string;
   featured: boolean;
   time: { prep: number; cook: number };
   serves: number;
