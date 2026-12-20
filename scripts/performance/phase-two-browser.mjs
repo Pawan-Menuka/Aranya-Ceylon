@@ -86,8 +86,13 @@ try{
     await page.screenshot({path:output+'/mobile-scroll.png'});return {requests:fresh.length,...s};
   });
   await check('Visibility pause/resume aborts work and restarts only when visible',async()=>{
+    // Throttling makes Chrome report a 2g effectiveType, which (audit #62) keeps the
+    // still poster; this check is about visibility, so the connection reads as 4g.
+    await page.evaluate(()=>{if(navigator.connection)Object.defineProperty(navigator.connection,'effectiveType',{configurable:true,get:()=>'4g'});});
     const cdp=await c.newCDPSession(page);await cdp.send('Network.enable');await cdp.send('Network.emulateNetworkConditions',{offline:false,latency:1000,downloadThroughput:125000,uploadThroughput:62500});
-    await seek(page,0.46);await page.waitForTimeout(150);const activeBeforePause=(await stats(page)).active;
+    // Lighter frames (audit #62) can settle a near window within a fixed wait, so
+    // jump to frames no earlier check requested and poll for in-flight work.
+    await seek(page,0.62);let activeBeforePause=0;for(let i=0;i<40&&!activeBeforePause;i++){await page.waitForTimeout(25);activeBeforePause=(await stats(page)).active;}
     if(!activeBeforePause)throw new Error('No pending frame work for visibility cancellation');
     const other=await c.newPage();await other.goto('about:blank');await other.bringToFront();await page.waitForTimeout(400);
     const native=await page.evaluate(()=>document.hidden);
@@ -116,9 +121,10 @@ try{
     if(!canceled)throw new Error('Pending frame requests were not canceled');
     return {activeBeforeLeave:active,canceledRequests:canceled,newRequestsAfterArrival:requests.length-count};
   });await c.close();
-  for(const mode of ['mobile','reduced-motion','save-data']){
+  for(const mode of ['mobile','reduced-motion','save-data','slow-connection']){
     ({c,p:page}=await context(mode==='mobile'?{viewport:{width:390,height:844},deviceScaleFactor:2,isMobile:true,hasTouch:true}:mode==='reduced-motion'?{reducedMotion:'reduce'}:{}));
     if(mode==='save-data')await c.addInitScript(()=>{const connection=new EventTarget();connection.saveData=true;Object.defineProperty(navigator,'connection',{value:connection});});
+    if(mode==='slow-connection')await c.addInitScript(()=>{const connection=new EventTarget();connection.saveData=false;connection.effectiveType='2g';Object.defineProperty(navigator,'connection',{value:connection});});
     const seen=[];page.on('request',r=>{const u=new URL(r.url());if(u.pathname.includes('/frame_'))seen.push(u.pathname);});
     await check(mode==='mobile'?'Fresh mobile starts only mobile frames':'Static poster respects '+mode,async()=>{
       await page.goto(base,{waitUntil:'domcontentloaded'});await page.waitForTimeout(3000);

@@ -135,27 +135,39 @@ export async function listProducts(filters: ProductFilterInput, market: Market) 
     return enrichProductsWithRatingAvg(ordered);
 }
 // --- Get single product by slug ---
+// Audit #63: every Prisma include is its own database round trip (~90 ms from
+// Sri Lanka), so one nested findFirst made seven trips one after another. The
+// slug is unique, so each relation is read side by side through it instead:
+// the slowest chain is now two trips (product + category, reviews + names).
 export async function getProductBySlug(slug: string, market: Market) {
-    const product = await prisma.product.findFirst({
-        where: {
-            slug,
-            status: 'ACTIVE',
-            ...marketFilter(market),
-        },
-        include: {
-            ...buildProductIncludes(market),
-            reviews: {
-                where: { moderationStatus: 'APPROVED' },
-                // Public fields only: no user id, order id or full name (audit #56).
-                select: { id: true, rating: true, title: true, body: true, createdAt: true, user: { select: { name: true } } },
-                orderBy: { createdAt: 'desc' },
-                take: 10,
-            },
-        },
-    });
+    const productWhere = { slug, status: 'ACTIVE', ...marketFilter(market) } satisfies Prisma.ProductWhereInput;
+    const approved = { moderationStatus: 'APPROVED', product: productWhere } satisfies Prisma.ReviewWhereInput;
+    const [product, variants, images, reviews, rating] = await Promise.all([
+        prisma.product.findFirst({
+            where: productWhere,
+            include: { category: true, _count: { select: { reviews: true, orderItems: true } } },
+        }),
+        prisma.variant.findMany({
+            where: { ...variantMarketFilter(market), product: productWhere },
+            orderBy: [{ weight: 'asc' }, { id: 'asc' }],
+        }),
+        prisma.productImage.findMany({ where: { product: productWhere }, orderBy: { position: 'asc' } }),
+        prisma.review.findMany({
+            where: approved,
+            // Public fields only: no user id, order id or full name (audit #56).
+            select: { id: true, rating: true, title: true, body: true, createdAt: true, user: { select: { name: true } } },
+            orderBy: { createdAt: 'desc' },
+            take: 10,
+        }),
+        prisma.review.aggregate({ where: approved, _avg: { rating: true } }),
+    ]);
     if (!product) return null;
-    const reviews = product.reviews.map(({ user, ...review }) => ({ ...review, user: { name: reviewerLabel(user.name) } }));
-    return enrichProductWithRatingAvg({ ...product, reviews });
+    const average = rating._avg.rating;
+    return {
+        ...product, variants, images,
+        reviews: reviews.map(({ user, ...review }) => ({ ...review, user: { name: reviewerLabel(user.name) } })),
+        ratingAvg: average === null ? 0 : Math.round(Number(average) * 10) / 10,
+    };
 }
 
 // --- Featured products ---

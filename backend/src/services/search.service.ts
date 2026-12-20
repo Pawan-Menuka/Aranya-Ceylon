@@ -4,8 +4,21 @@ import { prisma } from '../lib/prisma.js';
 import { getProductCards } from './catalog.service.js';
 import { buildSearchQueries } from './search-query.js';
 import { encodePageCursor, type PageRow } from './page-query.js';
+import { correctSearchQuery } from './search-correction.js';
 
+// A first page with no results at all is retried once with misspelt words
+// corrected; the response names what the shopper typed (audit #65). Cursors in
+// a corrected response belong to the corrected query, which the client pages with.
 export async function searchPublic(filters: PublicSearchInput, market: Market) {
+    const result = await runSearch(filters, market);
+    if (filters.productCursor || filters.journalCursor || result.products.total + result.journal.total > 0) return result;
+    const corrected = await correctSearchQuery(filters.q, market);
+    if (!corrected) return result;
+    const retry = await runSearch({ ...filters, q: corrected }, market);
+    return retry.products.total + retry.journal.total > 0 ? { ...retry, correctedFrom: filters.q } : result;
+}
+
+async function runSearch(filters: PublicSearchInput, market: Market) {
     // Validate both cursor scopes even when only one resource is requested.
     const productQueries = buildSearchQueries(filters, market, 'products');
     const journalQueries = buildSearchQueries(filters, market, 'journal');

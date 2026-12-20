@@ -11,7 +11,8 @@ import { HERO_POSTER } from "@/lib/media";
 
 // Homepage hero: 300vh pinned scroll-driven frame sequence (AranyaHero design)
 // + entrance choreography + amber spice-dust canvas + kinetic letter-spacing.
-// Frames are served from /public/hero/{desktop,mobile}/frame_0001.jpg … 0192.jpg.
+// Frames are served from /public/hero/{desktop,mobile}/frame_0001.webp … 0192.webp
+// (1600×900 / 960×540, WebP q60 since audit #62).
 // Hero pinned-scroll budget, expressed in units of 100vh:
 //   FRAME_SCROLL = distance over which the 192 frames play (keeps the playback pace).
 //   FRAME_HOLD   = extra distance that HOLDS on the final frame before the hero un-pins.
@@ -36,13 +37,16 @@ export function HomeHero({ dust = true }: { dust?: boolean }) {
 
   React.useEffect(() => {
     const wrap = wrapRef.current!, reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
-    const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean } }).connection;
+    const connection = (navigator as Navigator & { connection?: EventTarget & { saveData?: boolean; effectiveType?: string } }).connection;
     let raf = 0, top = 0, height = 0, span = 1;
     const measure = () => { const rect = wrap.getBoundingClientRect(); top = rect.top + window.scrollY; height = rect.height; span = Math.max(1, height - window.innerHeight); };
     const update = () => {
       raf = 0;
       const y = window.scrollY, p = Math.min(1, Math.max(0, (y - top) / span));
-      const staticMode = reduced.matches || !!connection?.saveData;
+      // Very slow connections keep the still poster instead of downloading frames
+      // (audit #62). Not "3g": Chrome reports that for any round trip ≥ 270 ms, which
+      // ordinary Sri Lankan broadband crosses back and forth during one visit.
+      const staticMode = reduced.matches || !!connection?.saveData || /^(slow-2g|2g)$/.test(connection?.effectiveType ?? "");
       wrap.dataset.heroStatic = String(staticMode);
       motion.update({ progress: p, active: !document.hidden && y + window.innerHeight > top && y < top + height, mobile: window.innerWidth < 768, staticMode });
       if (shadowRef.current) shadowRef.current.style.boxShadow = `inset 0 0 ${120 + p * 160}px rgba(0,0,0,${0.42 + p * 0.28})`;

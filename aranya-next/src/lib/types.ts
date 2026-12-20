@@ -228,5 +228,7 @@ interface JournalSearchMetadata {
 }
 export interface SearchResults {
   q: string; sort: SearchSort; market: BackendMarket;
+  /** Set when nothing matched and a misspelling was corrected; `q` is the corrected query (audit #65). */
+  correctedFrom?: string;
   products: SearchResultPage<ProductCard>; journal: SearchResultPage<JournalSearchMetadata>;
 }

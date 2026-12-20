@@ -16,10 +16,13 @@ export function searchCatalogue(query: SearchQuery, options: PublicRequestOption
 }
 export interface SearchView {
   products: SearchResultPage<CatalogSpice>; journal: SearchResultPage<Post>;
+  /** What the shopper typed, and the corrected query whose results (and cursors) these are. */
+  correctedFrom?: string; correctedQuery?: string;
 }
 export function searchView(result: SearchResults, market: Market): SearchView {
   if (result.market !== (market === "local" ? "LOCAL" : "INTERNATIONAL")) throw new Error("Search market changed. Please try again.");
   return {
+    ...(result.correctedFrom ? { correctedFrom: result.correctedFrom, correctedQuery: result.q } : {}),
     products: { ...result.products, items: result.products.items.map(toCatalogSpice) },
     journal: { ...result.journal, items: result.journal.items.map(post => ({ ...toPost({ ...post, publishedAt: post.publishedAt ?? undefined, seoDesc: post.seoDesc ?? undefined, content: "", status: "PUBLISHED" }), body: undefined })) },
   };

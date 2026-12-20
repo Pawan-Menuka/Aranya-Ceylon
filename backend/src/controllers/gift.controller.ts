@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import type { GiftSet } from '@prisma/client';
+import type { GiftSet, Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { BlogStatus } from '@prisma/client';
 
@@ -8,13 +8,17 @@ import { BlogStatus } from '@prisma/client';
 // the storefront can add it to the cart and check out through the normal
 // product pipeline. Backing product missing (not yet seeded) → productId null,
 // and the gift simply isn't purchasable yet (graceful).
-async function attachBackingProducts<T extends GiftSet>(gifts: T[]) {
+type BackingProduct = Prisma.ProductGetPayload<{ include: { variants: true } }>;
+
+// Every backing product has the `gift-` prefix, so they can be read alongside
+// the gift sets instead of after them (audit #63: one fewer ~90 ms round trip).
+function backingProducts() {
+    return prisma.product.findMany({ where: { slug: { startsWith: 'gift-' } }, include: { variants: true } });
+}
+
+function attachBackingProducts<T extends GiftSet>(gifts: T[], products: BackingProduct[]) {
     if (gifts.length === 0) return [];
     const slugToGift = new Map(gifts.map((g) => [`gift-${g.slug}`, g.slug]));
-    const products = await prisma.product.findMany({
-        where: { slug: { in: [...slugToGift.keys()] } },
-        include: { variants: true },
-    });
     const byGiftSlug = new Map<string, (typeof products)[number]>();
     for (const p of products) {
         const giftSlug = slugToGift.get(p.slug);
@@ -29,14 +33,14 @@ async function attachBackingProducts<T extends GiftSet>(gifts: T[]) {
 export async function listGifts(req: Request, res: Response) {
     const featured = req.query.featured === 'true' ? true : undefined;
 
-    const gifts = await prisma.giftSet.findMany({
+    const [gifts, products] = await Promise.all([prisma.giftSet.findMany({
         where: {
             status: BlogStatus.PUBLISHED,
             ...(featured !== undefined && { featured }),
         },
         orderBy: [{ featured: 'desc' }, { createdAt: 'asc' }],
         take: 100,
-    });
+    }), backingProducts()]);
 
-    res.json({ gifts: await attachBackingProducts(gifts) });
+    res.json({ gifts: attachBackingProducts(gifts, products) });
 }
