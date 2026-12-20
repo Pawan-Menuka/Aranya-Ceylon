@@ -7,6 +7,12 @@ const TIME_HEADER = 'x-aranya-bff-client-time';
 const SIGNATURE_HEADER = 'x-aranya-bff-client-signature';
 const IDENTITY_HEADERS = [IP_HEADER, TIME_HEADER, SIGNATURE_HEADER];
 const MAX_AGE_MS = 30_000;
+// The storefront and API are separate processes, usually on separate hosts, so
+// their clocks never agree exactly: a stamp can arrive a little "from the future"
+// (measured up to 1 ms between two Node processes on one Windows machine; more
+// across NTP-synced hosts). Rejecting any future stamp gave correctly signed
+// requests, sign-in included, intermittent 403s (pre-production audit #93).
+const MAX_FUTURE_SKEW_MS = 5_000;
 export const PUBLIC_READ = /^\/(?:products(?:\/[a-z0-9-]+)?|categories|search|blog(?:\/[a-z0-9-]+)?|recipes(?:\/[a-z0-9-]+)?|gifts(?:\/[a-z0-9-]+)?|health)\/?$/;
 const verifiedIps = new WeakMap<Request, string>();
 
@@ -82,7 +88,7 @@ export function createBffClientIdentity(options: {
         const timestamp = Number(time);
         const currentTime = now();
         if (!Number.isSafeInteger(timestamp) || !Number.isFinite(currentTime)
-            || timestamp > currentTime || currentTime - timestamp > MAX_AGE_MS) return next(rejectIdentity());
+            || timestamp - currentTime > MAX_FUTURE_SKEW_MS || currentTime - timestamp > MAX_AGE_MS) return next(rejectIdentity());
         if (!/^[A-Za-z0-9_-]{43}$/.test(signature)) return next(rejectIdentity());
         const provided = Buffer.from(signature, 'base64url');
         if (provided.length !== 32 || provided.toString('base64url') !== signature) return next(rejectIdentity());
