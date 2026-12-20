@@ -174,7 +174,11 @@ model Product {
   cartItems      CartItem[]
 
   @@index([featured])
-  // GIN index for FTS — added in raw migration (Step 2.6)
+  // Search indexes (audit #66). Both were created by raw SQL in
+  // 20260704120000_add_perf_indexes; declaring them keeps `migrate dev` from
+  // generating a migration that drops them. pg_trgm is created by that migration.
+  @@index([searchVector], type: Gin)
+  @@index([name(ops: raw("gin_trgm_ops"))], type: Gin, map: "Product_name_trgm_idx")
 }
 
 model ProductImage {
@@ -490,10 +494,10 @@ model Recipe {
   serves      Int        @default(0) // 0 = "Makes 1 jar"
   difficulty  String     @default("Easy")
   intro       String     // intro paragraph on detail page
-  spices      String[]   // spice names for "Shop the spices" section
-  ingredients Json       // IngredientGroup[] = [{group?: string, items: string[]}]
-  method      Json       // string[] of numbered steps
-  tips        Json       // string[] of cook's tips
+  spices      String[]   @default([]) // spice names for "Shop the spices" section
+  ingredients Json       @default("[]") // IngredientGroup[] = [{group?: string, items: string[]}]
+  method      Json       @default("[]") // string[] of numbered steps
+  tips        Json       @default("[]") // string[] of cook's tips
   // Cover photo uploaded from the console (audit #52); publicId stays server-side.
   imageUrl      String?
   imagePublicId String?
@@ -568,14 +572,14 @@ model OutboxMessage {
   encryptedPayload String
   status           OutboxStatus @default(PENDING)
   attempts         Int          @default(0)
-  availableAt      DateTime     @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')"))
+  availableAt      DateTime     @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
   expiresAt        DateTime?
   firstAttemptAt   DateTime?
   leaseToken       String?
   leaseExpiresAt   DateTime?
   providerReceipt  String?
   lastErrorCode    String?
-  createdAt        DateTime     @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC')"))
+  createdAt        DateTime     @default(dbgenerated("(CURRENT_TIMESTAMP AT TIME ZONE 'UTC'::text)"))
   deliveredAt      DateTime?
 
   @@index([status, availableAt])

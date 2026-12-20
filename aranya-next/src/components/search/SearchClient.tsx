@@ -172,7 +172,8 @@ export function SearchClient({ initialResults, best: initialBest, indexMarket, i
     const controller = new AbortController(); moreControllers.current[resource]?.abort(); moreControllers.current[resource] = controller;
     setMore(previous => ({ ...previous, [resource]: true })); setError(null); retryResource.current = null;
     try {
-      const result = await searchCatalogue({ q: query.trim(), sort, limit: 20, resource,
+      // Later pages of a corrected search belong to the corrected query (audit #65).
+      const result = await searchCatalogue({ q: (current.view.correctedQuery ?? query).trim(), sort, limit: 20, resource,
         ...(resource === "products" ? { productCursor: cursor } : { journalCursor: cursor }) }, { signal: controller.signal });
       if (controller.signal.aborted || dataRef.current.scope !== scope) return;
       const page = searchView(result, market);
@@ -180,8 +181,8 @@ export function SearchClient({ initialResults, best: initialBest, indexMarket, i
       setData(previous => {
         if (previous.scope !== scope) return previous;
         const view = resource === "products"
-          ? { products: appendSearchPage(previous.view.products, page.products), journal: { ...previous.view.journal, total: page.journal.total } }
-          : { products: { ...previous.view.products, total: page.products.total }, journal: appendSearchPage(previous.view.journal, page.journal) };
+          ? { ...previous.view, products: appendSearchPage(previous.view.products, page.products), journal: { ...previous.view.journal, total: page.journal.total } }
+          : { ...previous.view, products: { ...previous.view.products, total: page.products.total }, journal: appendSearchPage(previous.view.journal, page.journal) };
         const next = { scope, view }; dataRef.current = next; return next;
       });
     } catch (failure) { if (!controller.signal.aborted) { retryResource.current = resource; setError(failure instanceof Error ? failure.message : "More results could not be loaded. Please try again."); } }
@@ -194,6 +195,8 @@ export function SearchClient({ initialResults, best: initialBest, indexMarket, i
   const showProducts = (tab === "all" || tab === "products") && productResults.length > 0;
   const showPosts = (tab === "all" || tab === "journal") && postResults.length > 0;
   const hasQuery = tokens.length > 0;
+  const shownQuery = current.correctedQuery ?? query;
+  const shownTokens = current.correctedQuery ? norm(current.correctedQuery).split(/\s+/).filter(Boolean) : tokens;
   const best = market === indexMarket ? initialBest : remoteBest?.market === market ? remoteBest.items : [];
   const tabs: [typeof tab, string, number][] = [["all", "All", total], ["products", "Spices", current.products.total], ["journal", "Journal", current.journal.total]];
 
@@ -235,7 +238,8 @@ export function SearchClient({ initialResults, best: initialBest, indexMarket, i
             <>
               <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 20, flexWrap: "wrap", marginBottom: 8 }}>
                 <p style={{ fontFamily: "var(--font-ui)", fontSize: 14.5, color: "var(--ink)", margin: 0 }}>
-                  <b>{total}</b> {total === 1 ? "result" : "results"} for <span className="disp" style={{ fontStyle: "italic", fontSize: 20, color: "var(--brand)" }}>&ldquo;{query}&rdquo;</span>
+                  <b>{total}</b> {total === 1 ? "result" : "results"} for <span className="disp" style={{ fontStyle: "italic", fontSize: 20, color: "var(--brand)" }}>&ldquo;{shownQuery}&rdquo;</span>
+                  {current.correctedFrom && <span style={{ color: "var(--muted)" }}> · you searched &ldquo;{current.correctedFrom}&rdquo;</span>}
                 </p>
                 {tab !== "journal" && productResults.length > 0 && (
                   <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontFamily: "var(--font-ui)", fontSize: 13, color: "var(--muted)", fontWeight: 600 }}>
@@ -276,7 +280,7 @@ export function SearchClient({ initialResults, best: initialBest, indexMarket, i
                 <div>
                   {tab === "all" && <Eyebrow>From the Journal</Eyebrow>}
                   <div style={{ marginTop: tab === "all" ? 14 : 0, display: "flex", flexDirection: "column", gap: 4, maxWidth: 920 }}>
-                    {postResults.map((p) => <PostResult key={p.slug} post={p} tokens={tokens} />)}
+                    {postResults.map((p) => <PostResult key={p.slug} post={p} tokens={shownTokens} />)}
                   </div>
                   {current.journal.nextCursor && <div style={{ textAlign: "center", marginTop: 32 }}><button className={market === "local" ? "btn btn-local" : "btn btn-intl"} style={{ width: "auto", padding: "12px 26px" }} disabled={more.journal} onClick={() => { void loadMore("journal"); }}>{more.journal ? "Loading…" : "Load more stories"}</button></div>}
                 </div>

@@ -127,6 +127,12 @@ jobs:
       - name: Apply database migrations
         run: pnpm --filter @aranya/backend exec prisma migrate deploy
 
+      # Audit #66: the migrated database and schema.prisma must describe the
+      # same tables and indexes, or the next `migrate dev` silently drops what
+      # the schema leaves out (exit code 2 = drift).
+      - name: Check schema matches migrations
+        run: pnpm --filter @aranya/backend exec prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code --script
+
       - name: Run PostgreSQL integration tests
         run: pnpm test:integration
 
