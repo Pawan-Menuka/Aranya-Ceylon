@@ -170,18 +170,24 @@ function fromDescription(description: string): { story: string[]; tagline: strin
 }
 
 export function pdContent(spice: Spice): PDContent {
-  const base = curatedContent(spice);
-  // A live product's own description always wins over the curated copy (audit #51).
+  // Hand-written copy stays as designed. Every other product tells its own
+  // description instead of the generic story (audit #51).
+  const curated = curatedContent(spice);
+  if (curated) return curated;
+  const base = uncuratedContent(spice);
   if (!spice.description?.trim()) return base;
   return { ...base, ...fromDescription(spice.description) };
 }
 
-function curatedContent(spice: Spice): PDContent {
+function curatedContent(spice: Spice): PDContent | undefined {
   const exact = PD_CONTENT[spice.name];
   if (exact) return exact;
   // match by leading word ("Ceylon Cinnamon Quills" -> "Ceylon Cinnamon")
   const key = Object.keys(PD_CONTENT).find((k) => spice.name.startsWith(k.split(" ").slice(0, 2).join(" ")));
-  if (key) return PD_CONTENT[key];
+  return key ? PD_CONTENT[key] : undefined;
+}
+
+function uncuratedContent(spice: Spice): PDContent {
   // No curated copy: only what the product's data supports. No invented
   // flavour scores or grading claims (audit #51); FlavourProfile shows the
   // flavour column only when there are scores to show.

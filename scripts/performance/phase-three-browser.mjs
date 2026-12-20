@@ -110,10 +110,11 @@ try{
     });await live.c.close();
   }
   const {c,p}=await context();
+  // An empty slot shows visitors a plain block: authoring placeholders belong to the editor only (audit #52).
   await check('Local, Cloudinary, shape/fit/position and empty-slot contracts remain available',async()=>{
     await p.goto(base+'/performance-fixtures/media',{waitUntil:'domcontentloaded'});await loaded(p,'#fixture-local img');await loaded(p,'#fixture-remote img');
     const properties=await p.evaluate(()=>{const local=document.querySelector('#fixture-local img'),remote=document.querySelector('#fixture-remote img'),missing=document.querySelector('#fixture-missing');return {radius:getComputedStyle(local.parentElement).borderRadius,position:getComputedStyle(local).objectPosition,remoteFit:getComputedStyle(remote).objectFit,remoteSource:new URL(remote.currentSrc).searchParams.get('url'),missingImages:missing.querySelectorAll('img').length,caption:missing.textContent};});
-    if(properties.radius!=='50%'||properties.position!=='40% 60%'||properties.remoteFit!=='contain'||!properties.remoteSource?.startsWith('https://res.cloudinary.com/')||properties.missingImages||properties.caption!=='Missing photography')throw new Error('Slot display contract changed');
+    if(properties.radius!=='50%'||properties.position!=='40% 60%'||properties.remoteFit!=='contain'||!properties.remoteSource?.startsWith('https://res.cloudinary.com/')||properties.missingImages||properties.caption!=='')throw new Error('Slot display contract changed');
     await p.screenshot({path:output+'/slot-contracts.png'});return properties;
   });await c.close();
   const author=await context();

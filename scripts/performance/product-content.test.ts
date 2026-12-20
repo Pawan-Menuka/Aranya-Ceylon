@@ -30,9 +30,12 @@ describe("product detail content (audit #51)", () => {
     expect(JSON.stringify(c.specs)).not.toMatch(/Export select|Organic|GI Protected|24 months/);
   });
 
-  it("keeps the curated copy's other sections but still prefers the real description", () => {
-    const c = pdContent(spice({ name: "Ceylon Cinnamon", description: "Our own words." }));
-    expect(c.story).toEqual(["Our own words."]);
+  it("keeps a curated product's hand-written story even when it has a shorter description", () => {
+    // The smoke fixture (captured from the live catalogue) gives Ceylon Cinnamon Quills a
+    // one-sentence blurb; it must not replace the two-paragraph curated story.
+    const c = pdContent(spice({ name: "Ceylon Cinnamon Quills", description: "Hand-rolled true cinnamon quills from the Matale Hills." }));
+    expect(c.story).toHaveLength(2);
+    expect(c.story[0]).toContain("<em>Cinnamomum verum</em>");
     expect(c.flavour.length).toBeGreaterThan(0);
   });
 });
