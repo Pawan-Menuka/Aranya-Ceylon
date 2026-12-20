@@ -133,10 +133,10 @@ describe('actual Express signature verification', () => {
         expect((await send(requiredBase, path, 'GET', headers)).status).toBe(403);
         expect((await send(requiredBase, '/categories', 'POST', headers)).status).toBe(403);
     });
-    it.each([now, now - 30_000])('accepts timestamp %s within its freshness window', async timestamp => {
+    it.each([now, now - 30_000, now + 1, now + 5_000])('accepts timestamp %s within its freshness window and clock-skew allowance (audit #93)', async timestamp => {
         expect((await send(requiredBase, '/products', 'GET', signedHeaders('198.51.100.10', 'GET', '/products', timestamp))).status).toBe(200);
     });
-    it.each([now + 1, now - 30_001, 0, Number.MAX_SAFE_INTEGER + 1])('rejects future, expired or invalid timestamp %s', async timestamp => {
+    it.each([now + 5_001, now - 30_001, 0, Number.MAX_SAFE_INTEGER + 1])('rejects far-future, expired or invalid timestamp %s', async timestamp => {
         expect((await send(requiredBase, '/products', 'GET', signedHeaders('198.51.100.10', 'GET', '/products', timestamp))).status).toBe(403);
     });
     it.each(['198.51.100.1,203.0.113.2', 'localhost', '2001:DB8::1', '::ffff:c633:6401', '127.0.0.1:4000', 'fe80::1%eth0'])('rejects noncanonical or invalid signed IP %s', async ip => {
