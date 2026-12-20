@@ -98,6 +98,20 @@ describe('verification email uses public BFF entry point', { timeout: 20_000 }, 
 });
 
 
+describe('abandoned-cart reminder is unsubscribable (audit #61)', { timeout: 20_000 }, () => {
+    it('carries a signed unsubscribe link in the body and the List-Unsubscribe header', async () => {
+        vi.stubEnv('FRONTEND_URL', 'https://shop.example');
+        const { sendAbandonedCartEmail } = await import('./email.service.js');
+        const { unsubscribeToken } = await import('./unsubscribe.service.js');
+        await sendAbandonedCartEmail({ to: 'customer@fixture.example', userId: 'user_1', items: [{ name: 'Cinnamon <b>', quantity: 2 }] });
+        const mail = mocks.send.mock.calls[0]![0];
+        const link = `https://shop.example/api/auth/unsubscribe?u=user_1&t=${unsubscribeToken('user_1')}`;
+        expect(mail.headers).toEqual({ 'List-Unsubscribe': `<${link}>` });
+        expect(mail.html).toContain(`href="${link.replace(/&/g, '&amp;')}">Unsubscribe</a>`);
+        expect(mail.html).toContain('Cinnamon &lt;b&gt; × 2');
+    });
+});
+
 describe('durable email transport', () => {
     const payload = { mail: { from: 'orders@shop.example', to: 'customer@fixture.example', subject: 'Frozen subject', html: '<p>Frozen body</p>', replyTo: 'support@shop.example' }, type: 'CONTACT' };
     it('sends the frozen provider body and stable retry key through an abortable request', async () => {
@@ -123,6 +137,14 @@ describe('durable email transport', () => {
         vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify(result), { status: 200 })));
         const { deliverQueuedEmail } = await import('./email.service.js');
         await expect(deliverQueuedEmail(payload, 'outbox/fixture-id')).rejects.toThrow('EMAIL_PROVIDER_AMBIGUOUS');
+    });
+    it('passes mail headers such as List-Unsubscribe through to the provider', async () => {
+        const transport = vi.fn().mockResolvedValue(new Response(JSON.stringify({ id: 'fixture-receipt' }), { status: 200 }));
+        vi.stubGlobal('fetch', transport);
+        const { deliverQueuedEmail } = await import('./email.service.js');
+        const headers = { 'List-Unsubscribe': '<https://shop.example/api/auth/unsubscribe?u=a&t=b>' };
+        await deliverQueuedEmail({ ...payload, mail: { ...payload.mail, headers } }, 'outbox/fixture-id');
+        expect(JSON.parse(transport.mock.calls[0]![1].body).headers).toEqual(headers);
     });
     it('rejects invalid payloads before any transport call', async () => {
         const { deliverQueuedEmail } = await import('./email.service.js');

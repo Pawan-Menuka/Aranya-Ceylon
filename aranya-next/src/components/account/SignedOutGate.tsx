@@ -41,6 +41,16 @@ export function SignedOutGate() {
         setError("That verification link is invalid or has expired. Enter your email below and resend a new one.");
       }
 
+      // From an email unsubscribe link (audit #61).
+      const u = params.get("unsubscribed");
+      if (u === "1") {
+        setMode("in");
+        setNotice("You’re unsubscribed from marketing emails. You can opt back in from your account at any time.");
+      } else if (u === "0") {
+        setMode("in");
+        setError("That unsubscribe link didn’t work. Sign in and switch off marketing emails under Profile.");
+      }
+
       const rt = params.get("resetToken");
       if (rt) {
         setMode("reset");
@@ -123,10 +133,10 @@ export function SignedOutGate() {
             <Eyebrow>Your account</Eyebrow>
             <h1 className="disp" style={{ fontSize: "clamp(38px,4.4vw,56px)", color: "var(--brand)", margin: "16px 0 30px", lineHeight: 1.16 }}>Track every harvest, from hill to home.</h1>
             <p className="prose" style={{ fontSize: 17, color: "var(--ink)", margin: "0 0 30px", maxWidth: 460 }}>
-              Sign in to follow your shipments in real time, reorder your pantry in a tap, and keep your Harvest Club points growing.
+              Sign in to follow your orders from packing to delivery, reorder your pantry in a tap, and keep the spices you love close at hand.
             </p>
             <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 420 }}>
-              {[["Live order tracking", "Watch each parcel move from our Kandy facility to your door."], ["One-tap reorder", "Restock favourites in seconds — same lot, same freshness."], ["Harvest Club rewards", "Earn points on every order toward free gift boxes."]].map((b) => (
+              {[["Live order tracking", "Watch each parcel move from our Kandy facility to your door."], ["One-tap reorder", "Restock favourites in seconds, at today’s prices."], ["Saved spices", "Keep a wishlist of the spices you want to try next."]].map((b) => (
                 <div key={b[0]} style={{ display: "flex", gap: 13, alignItems: "flex-start" }}>
                   <span style={{ width: 34, height: 34, borderRadius: 999, background: "rgba(15,110,86,.1)", display: "grid", placeItems: "center", flex: "0 0 auto", marginTop: 1 }}>
                     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="var(--brand)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M20 6L9 17l-5-5" /></svg>

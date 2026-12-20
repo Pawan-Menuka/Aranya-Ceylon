@@ -4,7 +4,7 @@ import { AccountClient } from "@/components/account/AccountClient";
 
 export const metadata: Metadata = {
   title: "My account",
-  description: "Track orders, manage addresses, reorder your pantry and keep your Harvest Club points growing.",
+  description: "Track orders, manage addresses, reorder your pantry and keep a wishlist of your favourite spices.",
   robots: { index: false },
 };
 

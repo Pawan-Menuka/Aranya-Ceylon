@@ -129,7 +129,7 @@ function GiftHero({ market, onShop }: { market: Market; onShop: () => void }) {
         </Reveal>
         <Reveal delay={270}>
           <div style={{ display: "flex", gap: 26, marginTop: 46, flexWrap: "wrap", borderTop: "1px solid rgba(253,250,245,.18)", paddingTop: 22, maxWidth: 640 }}>
-            {([["gift", "Complimentary gift wrap"], ["pen", "Handwritten note card"], ["plane", "Ships worldwide"]] as [string, string][]).map(([ic, t]) => (
+            {([["gift", "Gift wrapping available"], ["pen", "Handwritten note card"], ["plane", "Ships worldwide"]] as [string, string][]).map(([ic, t]) => (
               <span key={t} style={{ display: "inline-flex", alignItems: "center", gap: 10 }}>
                 <GIcon name={ic} size={19} stroke="#E6B860" />
                 <span style={{ fontFamily: "var(--font-ui)", fontSize: 13, color: "rgba(253,250,245,.82)", fontWeight: 500 }}>{t}</span>

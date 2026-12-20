@@ -10,7 +10,7 @@ export interface WholesaleInput {
   volume?: string;
   website?: string;
   message?: string;
-  consent: boolean;
+  marketingOptIn?: boolean;
 }
 
 export function submitWholesale(input: WholesaleInput): Promise<{ ref: string; message: string }> {

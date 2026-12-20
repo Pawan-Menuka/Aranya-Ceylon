@@ -427,7 +427,7 @@ function ProfileView({ market, userName, userEmail, userPhone, userNewsletterOpt
       <div style={{ background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 14, padding: "22px 28px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 16, flexWrap: "wrap" }}>
         <div>
           <h3 className="disp" style={{ fontSize: 21, color: "var(--ink)", margin: "0 0 4px" }}>The Harvest List</h3>
-          <p style={{ fontFamily: "var(--font-ui)", fontSize: 13, color: "var(--muted)", margin: 0 }}>Notes on new lots &amp; recipes. {newsletterOptIn ? "You’re subscribed." : "You’re unsubscribed."}</p>
+          <p style={{ fontFamily: "var(--font-ui)", fontSize: 13, color: "var(--muted)", margin: 0 }}>Notes on new lots &amp; recipes, and a reminder if you leave spices in your basket. {newsletterOptIn ? "You’re subscribed." : "You’re unsubscribed."}</p>
         </div>
         <button type="button" onClick={toggleNewsletter} disabled={newsletterSaving} aria-pressed={newsletterOptIn} aria-label="Toggle Harvest List subscription" style={{ width: 44, height: 26, borderRadius: 999, background: newsletterOptIn ? "var(--brand)" : "var(--line)", position: "relative", border: 0, padding: 0, cursor: newsletterSaving ? "default" : "pointer", opacity: newsletterSaving ? 0.7 : 1, flex: "0 0 auto" }}>
           <span style={{ position: "absolute", top: 3, left: newsletterOptIn ? 21 : 3, width: 20, height: 20, borderRadius: 999, background: "#fff", transition: "left .15s" }} />
@@ -488,6 +488,16 @@ export function AccountDashboard() {
   const { user, demo, signOut } = useAuth();
   const [view, setView] = React.useState<View>("overview");
   const [openOrder, setOpenOrder] = React.useState<string | null>(null);
+  // Arriving from an email unsubscribe link (/account?unsubscribed=1|0): open
+  // Profile, where the marketing switch shows the result (audit #61).
+  React.useEffect(() => {
+    try {
+      if (new URLSearchParams(window.location.search).has("unsubscribed")) {
+        setView("profile");
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+    } catch { /* no window / bad URL — ignore */ }
+  }, []);
   // Authenticated users start with an empty list; demo users get demo orders.
   const [orders, setOrders] = React.useState<AccountOrder[]>(demo ? ACCOUNT.orders : []);
   const [ordersLoading, setOrdersLoading] = React.useState(!demo);
@@ -613,7 +623,7 @@ export function AccountDashboard() {
             {view === "detail" && detailOrder && <OrderDetailView order={detailOrder} market={market} address={addr} onBack={() => { setView("orders"); setOpenOrder(null); }} onReorder={reorder} />}
             {view === "addresses" && <AddressesView />}
             {view === "wishlist" && <WishlistView market={market} items={wishlist} loading={wishlistLoading} demo={demo} onRetry={loadWishlist} onRemove={(productId) => setWishlist((prev) => prev ? prev.filter((i) => i.productId !== productId) : prev)} />}
-            {view === "profile" && <ProfileView market={market} userName={userName} userEmail={user?.email || ACCOUNT.user.email} userPhone={user?.phone ?? ""} userNewsletterOptIn={user?.newsletterOptIn ?? true} />}
+            {view === "profile" && <ProfileView market={market} userName={userName} userEmail={user?.email || ACCOUNT.user.email} userPhone={user?.phone ?? ""} userNewsletterOptIn={user?.newsletterOptIn ?? false} />}
           </main>
         </div>
       </div>

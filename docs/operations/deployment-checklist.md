@@ -76,6 +76,11 @@ Set every variable from `backend/.env.example`. The app **fails to boot** if a r
 - [ ] Ship stdout logs to a log drain with alerting on error-rate spikes — currently `console.error`-only, no retention.
 - [ ] Consider Sentry or similar before launch if budget allows — not currently wired anywhere (noted in [known issues](known-issues.md), still true).
 
+### 7. Business details and legal copy
+- [ ] **Real contact details** — fill in `aranya-next/src/lib/business.ts`: registered business name and address, customer phone, WhatsApp number, support hours and social profiles. Empty fields stay hidden, so until then the site shows only support@aranyaceylon.com and the contact form; the phone and WhatsApp buttons, the "Find us" section and the social links appear once filled in ([pre-production audit](../audits/pre-production-audit-2026-12.md) #58). Make sure support@aranyaceylon.com really receives mail.
+- [ ] **Legal review** — the privacy policy and terms are still template copy; have them reviewed for Sri Lankan and buyer-country law before launch. The cookie policy now describes what the store actually sets: essential cookies and local storage only, no analytics, no banner. If analytics or marketing cookies are ever added, add a consent banner first and update that page (audit #57).
+- [ ] **Marketing consent** — every account starts opted out (migration `20261220010000_marketing_opt_out_default` resets existing accounts too). Basket reminders go only to opted-in customers and carry a signed unsubscribe link (audit #61).
+
 ## What's already handled in code (verified, not re-litigated here)
 
 Pulled from `SECURITY.md` + `backend/src/config/env.ts` — listed so this checklist doesn't duplicate work already done:

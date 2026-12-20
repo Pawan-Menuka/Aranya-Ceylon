@@ -227,7 +227,7 @@ export function OrderDetailView({ order, market, address, onBack, onReorder }: {
               </span>
               <div>
                 <div style={{ fontFamily: "var(--font-ui)", fontSize: 13.5, fontWeight: 700, color: "var(--ink)" }}>Estimated delivery {order.etaLabel}</div>
-                <div style={{ fontFamily: "var(--font-ui)", fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>Tracked &amp; insured via {order.carrier}.</div>
+                <div style={{ fontFamily: "var(--font-ui)", fontSize: 12.5, color: "var(--muted)", marginTop: 2 }}>Shipped via {order.carrier}.</div>
               </div>
             </div>
           )}

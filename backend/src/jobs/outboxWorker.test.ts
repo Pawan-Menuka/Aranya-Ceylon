@@ -2,7 +2,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import type { OutboxMessage } from '@prisma/client';
 import { encryptOutboxPayload } from '../lib/outbox.js';
 const state = vi.hoisted(() => ({ rows: new Map<string, OutboxMessage>(), deliver: vi.fn(), revalidate: vi.fn(), audit: vi.fn(), failAck: false,
-    cart: undefined as { id: string; updatedAt: Date; marked: boolean } | undefined }));
+    cart: undefined as { id: string; updatedAt: Date; marked: boolean; optedOut?: boolean } | undefined }));
 type Update = { where: { id?: string; leaseToken?: string | null; status?: string }; data: Partial<OutboxMessage> };
 vi.mock('../services/email.service.js', () => ({ deliverQueuedEmail: state.deliver }));
 vi.mock('../lib/revalidate.js', () => ({ deliverRevalidation: state.revalidate }));
@@ -13,7 +13,8 @@ vi.mock('../lib/prisma.js', () => {
         if (!row || (where.status && row.status !== where.status) || (where.leaseToken && row.leaseToken !== where.leaseToken)) return { count: 0 };
         Object.assign(row, data); return { count: 1 };
     };
-    const cart = { findFirst: vi.fn(async ({ where }: { where: { id: string; updatedAt: Date } }) => state.cart?.id === where.id && state.cart.updatedAt.getTime() === where.updatedAt.getTime() ? { id: where.id } : null),
+    const cart = { findFirst: vi.fn(async ({ where }: { where: { id: string; updatedAt: Date; user?: { newsletterOptIn: boolean } } }) => state.cart?.id === where.id && state.cart.updatedAt.getTime() === where.updatedAt.getTime()
+            && (!where.user || where.user.newsletterOptIn === !state.cart.optedOut) ? { id: where.id } : null),
         updateMany: vi.fn(async ({ where }: { where: { id: string; updatedAt: Date } }) => {
             if (state.cart?.id === where.id && state.cart.updatedAt.getTime() === where.updatedAt.getTime()) { state.cart.marked = true; return { count: 1 }; }
             return { count: 0 };
@@ -106,6 +107,12 @@ it('marks a matching cart episode only after provider acknowledgement and leaves
     seed('touched', { mail: {}, guard: { cartId: 'cart1', updatedAt: state.cart.updatedAt.toISOString() } });
     state.deliver.mockImplementationOnce(async () => { state.cart!.updatedAt = new Date(); return 'accepted'; });
     const [touched] = await claimOutboxBatch(); await processOutboxMessage(touched!); expect(state.cart.marked).toBe(false);
+});
+it('drops a queued cart reminder when the user opted out of marketing after it was queued (audit #61)', async () => {
+    state.cart = { id: 'cart1', updatedAt: new Date('2026-10-02T08:00:00Z'), marked: false, optedOut: true };
+    seed('optout', { mail: {}, guard: { cartId: 'cart1', updatedAt: state.cart.updatedAt.toISOString() } });
+    const [row] = await claimOutboxBatch(); await processOutboxMessage(row!);
+    expect(state.deliver).not.toHaveBeenCalled(); expect(state.rows.get('optout')!.status).toBe('DEAD'); expect(state.cart.marked).toBe(false);
 });
 it('does not acknowledge failed revalidation; retries use the throwing delivery primitive', async () => {
     seed('reval', { paths: ['/products'] }, 'REVALIDATION'); state.revalidate.mockRejectedValueOnce(new Error('unavailable'));

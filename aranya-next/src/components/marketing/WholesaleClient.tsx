@@ -3,6 +3,7 @@
 import * as React from "react";
 import type { Market } from "@/lib/types";
 import { submitWholesale } from "@/lib/api/wholesale";
+import { BUSINESS, mailHref } from "@/lib/business";
 import { Reveal } from "../primitives/Reveal";
 import { Eyebrow } from "../primitives/Motif";
 import { ImageSlot } from "../primitives/ImageSlot";
@@ -34,7 +35,7 @@ function WIcon({ name, size = 22, stroke = "var(--brand)", w = 1.6 }: { name: st
 
 function WholesaleHero({ market, scrollToForm }: { market: Market; scrollToForm: () => void }) {
   const btn = market === "local" ? "btn btn-local" : "btn btn-intl";
-  const stats: [string, string][] = [["5 kg", "Lowest MOQ per spice"], ["48 hrs", "Application review"], ["40+", "Countries shipped"], ["GI", "Certified single-origin"]];
+  const stats: [string, string][] = [["5 kg", "Lowest MOQ per spice"], ["48 hrs", "Application review"], ["40+", "Countries shipped"], ["24 hrs", "Sealed to dispatch"]];
   return (
     <header data-hero style={{ position: "relative", minHeight: "92vh", background: "#161412", color: "#FDFAF5", overflow: "hidden", display: "flex", alignItems: "flex-end" }}>
       <ImageSlot id="wholesale-hero" shape="rect" fit="cover" priority sizes="100vw" placeholder="Drop a hero photo — sacks of spice / warehouse / hands with bulk cinnamon" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
@@ -75,10 +76,10 @@ function WholesaleHero({ market, scrollToForm }: { market: Market; scrollToForm:
 
 function WholesaleWhy() {
   const props: [string, string, string][] = [
-    ["certificate", "Single-origin & GI-certified", "Every lot traces to a named Sri Lankan estate, with Geographical Indication paperwork and organic certificates on file for your compliance team."],
+    ["certificate", "Grown in Sri Lanka", "Every lot is Sri Lankan spice. Where a product holds a certification, we share the paperwork with your compliance team."],
     ["leaf", "Harvest-fresh, even in bulk", "We mill and seal to order rather than from a warehouse — so a 25 kg sack arrives as aromatic as our retail pouches, not flattened by months in storage."],
     ["label", "Flexible MOQs & private label", "Start at just 5 kg per spice. Scale into custom blends, your own labelling, and bespoke pack sizes as the partnership grows."],
-    ["truck", "Tracked, insured logistics", "Consolidated freight to 40+ countries, fully tracked and insured, with PayHere settlement locally and Stripe invoicing internationally."],
+    ["truck", "Global logistics", "Consolidated freight to 40+ countries, with PayHere settlement locally and Stripe invoicing internationally."],
   ];
   return (
     <section style={{ background: "var(--bg)", padding: "104px 0 92px" }}>
@@ -257,14 +258,14 @@ function WholesaleForm({ market, formRef }: { market: Market; formRef: React.Ref
     setSubmitting(true);
     setError(null);
     try {
-      const res = await submitWholesale({ company: f.company, contact: f.contact, email: f.email, phone: f.phone || undefined, country: f.country, type: f.type, volume: f.volume || undefined, website: f.website || undefined, message: f.message || undefined, consent: f.consent });
+      const res = await submitWholesale({ company: f.company, contact: f.contact, email: f.email, phone: f.phone || undefined, country: f.country, type: f.type, volume: f.volume || undefined, website: f.website || undefined, message: f.message || undefined, marketingOptIn: f.consent });
       // Only confirm on a real success — don't fabricate a reference for a lead
       // the backend never received (BUG-10).
       setRef(res.ref);
       setDone(true);
       if (formRef.current) formRef.current.scrollIntoView({ block: "start" });
     } catch (err) {
-      setError((err as Error)?.message || "Sorry — your application couldn't be submitted. Please try again, or email trade@aranyaceylon.com.");
+      setError((err as Error)?.message || "Sorry — your application couldn't be submitted. Please try again, or email " + BUSINESS.email + ".");
     } finally {
       setSubmitting(false);
     }
@@ -314,7 +315,7 @@ function WholesaleForm({ market, formRef }: { market: Market; formRef: React.Ref
           <Reveal delay={190}>
             <div style={{ marginTop: 32, paddingTop: 24, borderTop: "1px solid var(--line)" }}>
               <p style={{ fontFamily: "var(--font-ui)", fontSize: 13.5, color: "var(--muted)", margin: 0, lineHeight: 1.6 }}>
-                Prefer to talk? Email <a href="mailto:trade@aranyaceylon.com" style={{ color: "var(--brand)", fontWeight: 700 }}>trade@aranyaceylon.com</a> or call <span style={{ color: "var(--ink)", fontWeight: 600 }}>+94 81 249 0000</span>.
+                Prefer to talk? Email <a href={mailHref(BUSINESS.email)} style={{ color: "var(--brand)", fontWeight: 700 }}>{BUSINESS.email}</a>{BUSINESS.phone && <> or call <span style={{ color: "var(--ink)", fontWeight: 600 }}>{BUSINESS.phone}</span></>}.
               </p>
             </div>
           </Reveal>
@@ -331,7 +332,7 @@ function WholesaleForm({ market, formRef }: { market: Market; formRef: React.Ref
                 <p className="prose" style={{ fontSize: 16.5, color: "var(--ink)", margin: "0 auto 8px", maxWidth: 420 }}>
                   Thank you, {f.contact ? f.contact.split(" ")[0] : "there"}. Your reference is <b style={{ color: "var(--accent)" }}>{ref}</b>. Our trade team will review it and be in touch within two business days.
                 </p>
-                <p style={{ fontFamily: "var(--font-ui)", fontSize: 13.5, color: "var(--muted)", margin: "14px 0 26px" }}>We&rsquo;ve emailed a copy to {f.email || "your inbox"}.</p>
+                <p style={{ fontFamily: "var(--font-ui)", fontSize: 13.5, color: "var(--muted)", margin: "14px 0 26px" }}>We&rsquo;ll reply to {f.email || "your email"}. Keep your reference handy.</p>
                 <button className="btn btn-ghost" style={{ width: "auto", padding: "12px 24px", margin: "0 auto" }} onClick={() => { setDone(false); setF(EMPTY_WFORM); }}>Submit another</button>
               </div>
             ) : (
@@ -351,8 +352,8 @@ function WholesaleForm({ market, formRef }: { market: Market; formRef: React.Ref
                   <textarea value={f.message} onChange={(e) => set("message", e.target.value)} className="wh-input" rows={4} placeholder="Which spices, rough quantities, timelines, private-label interest…" style={{ resize: "vertical", lineHeight: 1.6 }}></textarea>
                 </label>
                 <label style={{ display: "flex", alignItems: "flex-start", gap: 10, marginTop: 18, cursor: "pointer" }}>
-                  <input type="checkbox" required checked={f.consent} onChange={(e) => set("consent", e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: "var(--brand)" }} />
-                  <span style={{ fontFamily: "var(--font-ui)", fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }}>I&rsquo;d like to receive wholesale pricing and harvest updates from Aranya Ceylon. We never share your details.</span>
+                  <input type="checkbox" checked={f.consent} onChange={(e) => set("consent", e.target.checked)} style={{ marginTop: 3, width: 16, height: 16, accentColor: "var(--brand)" }} />
+                  <span style={{ fontFamily: "var(--font-ui)", fontSize: 12.5, color: "var(--muted)", lineHeight: 1.5 }}>Optional: I&rsquo;d like to receive wholesale pricing and harvest updates from Aranya Ceylon. We never share your details.</span>
                 </label>
                 {error && <div role="alert" style={{ marginTop: 18, padding: "11px 14px", borderRadius: 9, background: "rgba(192,83,31,.1)", border: "1px solid rgba(192,83,31,.35)", color: "#C0531F", fontFamily: "var(--font-ui)", fontSize: 13, fontWeight: 600 }}>{error}</div>}
                 <button type="submit" className={btn} style={{ marginTop: 24, padding: "15px", opacity: submitting ? 0.6 : 1 }} disabled={submitting}>{submitting ? "Submitting…" : "Submit application"}</button>
@@ -372,7 +373,7 @@ function WholesaleFAQ() {
     ["How fresh is the spice at bulk volumes?", "We mill and seal to order rather than shipping from long-term storage. Whole spices keep best, so for large orders we recommend whole quills and pods, ground to your schedule."],
     ["Do you offer private label or custom blends?", "Yes — from the Trade tier upward we offer your own labelling, custom pack sizes and bespoke blends (including Sri Lankan curry bases roasted to your spec)."],
     ["What payment terms and methods are available?", "Local (Sri Lanka) accounts settle in LKR via PayHere; international accounts are invoiced in USD via Stripe. Net-30 terms are available on approval for Trade and above."],
-    ["How does shipping work?", "We consolidate freight to 40+ countries, fully tracked and insured. Lead times and incoterms are confirmed per order; island delivery within Sri Lanka is typically 2–4 days."],
+    ["How does shipping work?", "We consolidate freight to 40+ countries. Lead times and incoterms are confirmed per order; island delivery within Sri Lanka is typically 2–4 days."],
     ["Can I get samples before committing?", "Qualified applicants receive a complimentary sample box of the lots relevant to their business, so you can taste before you order at volume."],
   ];
   const [open, setOpen] = React.useState(0);

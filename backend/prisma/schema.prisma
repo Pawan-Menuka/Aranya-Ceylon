@@ -115,7 +115,7 @@ model User {
   // Set by a SUPERADMIN; blocks sign-in and session renewal.
   suspendedAt        DateTime?
   phone              String?
-  newsletterOptIn    Boolean   @default(true)
+  newsletterOptIn    Boolean   @default(false)
   createdAt          DateTime  @default(now())
   updatedAt          DateTime  @updatedAt
 

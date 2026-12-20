@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function PrivacyPage() {
   return (
     <SiteChrome hero>
-      <LegalClient active="Privacy" title={<>Privacy<br />Policy.</>} updated="June 2026"
+      <LegalClient active="Privacy" title={<>Privacy<br />Policy.</>} updated="December 2026"
         lead="What we collect when you shop our spices, why we collect it, and the choices you have over your information."
         sections={PRIVACY_SECTIONS} />
     </SiteChrome>

@@ -186,7 +186,7 @@ function Process() {
     ["Peel & pick", "Bark is peeled in supple ribbons and pods picked by hand, plant by plant, each at the precise moment its oils peak."],
     ["Cure in shade", "We dry slowly in the shade — never forced with heat — so colour sets and aroma concentrates instead of flashing off."],
     ["Mill to order", "Whole spices are graded and sealed whole; powders are stone-milled in small lots only as orders come in."],
-    ["Seal & ship", "Each pouch is sealed within 24 hours and sent at the height of aroma — tracked, insured, and never warehoused."],
+    ["Seal & ship", "Each pouch is sealed within 24 hours and sent at the height of aroma — never left to sit in a warehouse."],
   ];
   return (
     <section style={{ background: "var(--surface)", padding: "104px 0" }}>

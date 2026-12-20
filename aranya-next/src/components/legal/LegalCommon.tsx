@@ -6,6 +6,7 @@ import { Reveal } from "../primitives/Reveal";
 import { Eyebrow } from "../primitives/Motif";
 import { SIcon } from "../marketing/SupportCommon";
 import { useMarket } from "../MarketContext";
+import { BUSINESS, mailHref } from "@/lib/business";
 
 // Legal cluster shared parts (ported from legal-common.jsx). Dark branded header
 // with a three-tab cluster nav (Privacy · Terms · Cookies), and a two-column
@@ -155,7 +156,7 @@ function LegalLayout({ sections }: { sections: LegalSection[] }) {
                 <div>
                   <div className="eyebrow" style={{ color: "#E6B860", marginBottom: 8 }}>Questions about this policy?</div>
                   <p style={{ fontFamily: "var(--font-ui)", fontSize: 14.5, color: "rgba(253,250,245,.82)", margin: 0, lineHeight: 1.6, maxWidth: 420 }}>
-                    Write to our team in Kandy at <a href="mailto:privacy@aranyaceylon.com" style={{ color: "#E6B860", fontWeight: 700 }}>privacy@aranyaceylon.com</a> and a real person will reply within a business day.
+                    Write to our team in Kandy at <a href={mailHref(BUSINESS.email)} style={{ color: "#E6B860", fontWeight: 700 }}>{BUSINESS.email}</a> and a real person will reply within a business day.
                   </p>
                 </div>
                 <Link href="/contact" className={market === "local" ? "btn btn-local" : "btn btn-intl"} style={{ width: "auto", padding: "13px 26px", display: "inline-block", whiteSpace: "nowrap" }}>Contact us</Link>
