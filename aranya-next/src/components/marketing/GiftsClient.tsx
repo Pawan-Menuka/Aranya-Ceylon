@@ -143,9 +143,11 @@ function GiftHero({ market, onShop }: { market: Market; onShop: () => void }) {
 }
 
 function FeaturedSet({ gifts, market, gridRef }: { gifts: GiftSet[]; market: Market; gridRef: React.RefObject<HTMLElement | null> }) {
-  const set = gifts.find((g) => g.featured) || gifts[0];
+  const set: GiftSet | undefined = gifts.find((g) => g.featured) || gifts[0];
   const [added, setAdded] = React.useState(false);
   const giftAdd = useGiftAdd();
+  // No gift sets yet: skip the featured block instead of crashing (audit #53).
+  if (!set) return null;
   const onAdd = () => { giftAdd(set); setAdded(true); setTimeout(() => setAdded(false), 1300); };
   const btn = market === "local" ? "btn btn-local" : "btn btn-intl";
   return (

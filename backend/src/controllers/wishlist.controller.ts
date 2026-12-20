@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { prisma } from '../lib/prisma.js';
 import { Prisma } from '@prisma/client';
+import { enrichProductsWithRatingAvg } from '../services/product.service.js';
 
 export async function listWishlist(req: Request, res: Response) {
     const market = req.market ?? 'INTERNATIONAL';
@@ -16,12 +17,16 @@ export async function listWishlist(req: Request, res: Response) {
                         select: { id: true, weight: true, price: true, currency: true, market: true, stock: true },
                     },
                     category: { select: { id: true, name: true, slug: true } },
+                    // The account wishlist renders the catalogue card: same photo
+                    // and real rating, not a placeholder 4.8 (audit #54).
+                    images: { select: { url: true, position: true }, orderBy: { position: 'asc' } },
                 },
             },
         },
         orderBy: { addedAt: 'desc' },
     });
-    return res.json({ items });
+    const rated = await enrichProductsWithRatingAvg(items.map(item => item.product));
+    return res.json({ items: items.map((item, index) => ({ ...item, product: rated[index] })) });
 }
 
 export async function addToWishlist(req: Request, res: Response) {

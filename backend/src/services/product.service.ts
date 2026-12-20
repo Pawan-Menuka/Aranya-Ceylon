@@ -1,3 +1,4 @@
+import { reviewerLabel } from '../lib/reviewer.js';
 import { prisma } from '../lib/prisma.js';
 import { Prisma } from '@prisma/client';
 import type { Market } from '@prisma/client';
@@ -63,7 +64,7 @@ function computeProductColor(name: string, slug: string): string {
     return BRAND_PALETTE[index]!;
 }
 
-async function enrichProductsWithRatingAvg<T extends { id: string }>(products: T[]): Promise<(T & { ratingAvg: number })[]> {
+export async function enrichProductsWithRatingAvg<T extends { id: string }>(products: T[]): Promise<(T & { ratingAvg: number })[]> {
     if (products.length === 0) return [];
     const ids = products.map(p => p.id);
     const stats = await prisma.review.groupBy({
@@ -145,13 +146,16 @@ export async function getProductBySlug(slug: string, market: Market) {
             ...buildProductIncludes(market),
             reviews: {
                 where: { moderationStatus: 'APPROVED' },
-                include: { user: { select: { id: true, name: true } } },
+                // Public fields only: no user id, order id or full name (audit #56).
+                select: { id: true, rating: true, title: true, body: true, createdAt: true, user: { select: { name: true } } },
                 orderBy: { createdAt: 'desc' },
                 take: 10,
             },
         },
     });
-    return enrichProductWithRatingAvg(product);
+    if (!product) return null;
+    const reviews = product.reviews.map(({ user, ...review }) => ({ ...review, user: { name: reviewerLabel(user.name) } }));
+    return enrichProductWithRatingAvg({ ...product, reviews });
 }
 
 // --- Featured products ---

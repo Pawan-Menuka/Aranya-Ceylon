@@ -62,8 +62,9 @@ export function FlavourProfile({ spice }: { spice: Spice }) {
     .filter(([k, v]) => !(k === "Certification" && !v));
   return (
     <section style={{ background: "var(--surface)", padding: "84px 0" }}>
-      <div className="pd-two" style={{ maxWidth: 1180, margin: "0 auto", padding: "0 40px", alignItems: "start" }}>
-        <div>
+      {/* Without flavour scores the details sit alone, centred (audit #51). */}
+      <div className="pd-two" style={{ maxWidth: 1180, margin: "0 auto", padding: "0 40px", alignItems: "start", ...(c.flavour.length ? {} : { gridTemplateColumns: "minmax(0, 640px)", justifyContent: "center" }) }}>
+        {c.flavour.length > 0 && <div>
           <Eyebrow color="var(--accent)">Flavour profile</Eyebrow>
           <h3 className="disp" style={{ fontSize: 32, color: "var(--ink)", margin: "14px 0 30px", lineHeight: 1.1 }}>How it tastes</h3>
           <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
@@ -79,7 +80,7 @@ export function FlavourProfile({ spice }: { spice: Spice }) {
               </div>
             ))}
           </div>
-        </div>
+        </div>}
         <div>
           <Eyebrow color="var(--accent)">Specifications</Eyebrow>
           <h3 className="disp" style={{ fontSize: 32, color: "var(--ink)", margin: "14px 0 30px", lineHeight: 1.1 }}>The details</h3>

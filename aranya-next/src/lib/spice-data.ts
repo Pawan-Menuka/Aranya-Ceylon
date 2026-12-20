@@ -127,5 +127,6 @@ export function toSpice(p: Product | ProductCard): Spice {
     variants: p.variants,
     certifications: p.certifications ?? [],
     reviewItems: "reviews" in p ? p.reviews ?? [] : [],
+    ...("description" in p && p.description?.trim() ? { description: p.description } : {}),
   };
 }

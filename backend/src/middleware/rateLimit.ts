@@ -1,6 +1,7 @@
 import rateLimit, { ipKeyGenerator } from 'express-rate-limit';
 import type { Request } from 'express';
 import { getClientIp } from '../lib/clientIp.js';
+import { isStorefrontRead } from './storefrontRead.js';
 
 // ── Rate limiters (#10) ─────────────────────────────────────────────
 // Protect auth endpoints from brute-force and registration spam.
@@ -66,7 +67,20 @@ export const globalLimiter = rateLimit({
     standardHeaders: 'draft-7',
     legacyHeaders: false,
     keyGenerator,
-    skip: (req: { path?: string }) => req.path === '/health',
+    // The storefront server's verified catalogue reads have their own bucket below (audit #50).
+    skip: (req: Request) => req.path === '/health' || isStorefrontRead(req),
+    ...json429('Too many requests. Please slow down.'),
+});
+
+// The storefront server's own public reads (audit #50): one shared bucket,
+// roomy enough for every visitor's server-rendered pages, but still bounded.
+export const storefrontReadLimiter = rateLimit({
+    windowMs: 60 * 1000,
+    limit: 3000,
+    standardHeaders: 'draft-7',
+    legacyHeaders: false,
+    keyGenerator: () => 'storefront-server',
+    skip: (req: Request) => !isStorefrontRead(req),
     ...json429('Too many requests. Please slow down.'),
 });
 

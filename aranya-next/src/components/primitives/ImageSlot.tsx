@@ -41,13 +41,9 @@ export function ImageSlot(props: ImageSlotProps) {
   return (
     <span id={id} data-image-slot style={{ display: "inline-block", position: "relative", verticalAlign: "top", width: 240, height: 160, font: "13px/1.3 system-ui,-apple-system,sans-serif", color: "rgba(0,0,0,.55)", ...style }}>
       <span style={{ position: "absolute", inset: 0, display: "block", overflow: "hidden", background: "rgba(0,0,0,.04)", borderRadius: mask ? undefined : borderRadius, clipPath: mask }}>
-        {src ? <Image src={src} alt={alt} fill sizes={sizes} priority={priority} quality={90} style={{ objectFit: fit, objectPosition: position }} /> : <>
-          <span style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 6, textAlign: "center", padding: 12, boxSizing: "border-box", userSelect: "none" }}>
-            <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" style={{ opacity: .45 }} aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2" /><circle cx="8.5" cy="8.5" r="1.5" /><path d="m21 15-5-5L5 21" /></svg>
-            <span style={{ maxWidth: "90%", fontWeight: 500, letterSpacing: ".01em" }}>{props.placeholder || "Drop an image"}</span>
-          </span>
-          <span style={{ position: "absolute", inset: 0, border: "1.5px dashed rgba(0,0,0,.25)", borderRadius: mask ? undefined : borderRadius, display: mask ? "none" : undefined, pointerEvents: "none" }} />
-        </>}
+        {/* No photo yet: visitors see the plain tinted block. The "Drop …" prompt
+            belongs to the authoring editor only (audit #52). */}
+        {src && <Image src={src} alt={alt} fill sizes={sizes} priority={priority} quality={90} style={{ objectFit: fit, objectPosition: position }} />}
       </span>
     </span>
   );
