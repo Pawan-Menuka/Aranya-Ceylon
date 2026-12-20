@@ -65,7 +65,7 @@ export async function generateMetadata({ params: paramsPromise }: { params: Prom
     title: post.title,
     description: post.dek,
     alternates: { canonical: `/journal/${post.slug}` },
-    openGraph: { title: post.title, description: post.dek, type: "article" },
+    openGraph: { title: post.title, description: post.dek, type: "article", ...(post.image ? { images: [post.image] } : {}) },
   };
 }
 
@@ -84,6 +84,7 @@ export default async function ArticlePage({ params: paramsPromise }: { params: P
     author: { "@type": "Person", name: post.author },
     publisher: { "@type": "Organization", name: "Aranya Ceylon" },
     articleSection: post.category,
+    ...(post.image ? { image: post.image } : {}),
   };
 
   return (

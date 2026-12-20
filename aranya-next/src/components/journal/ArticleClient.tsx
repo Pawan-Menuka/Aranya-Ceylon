@@ -64,7 +64,7 @@ export function RelatedPosts({ related }: { related: Post[] }) {
           {related.map((p) => (
             <Link key={p.slug} href={"/journal/" + p.slug} style={{ textDecoration: "none" }}>
               <div style={{ position: "relative", borderRadius: 9, overflow: "hidden", aspectRatio: "3 / 2" }}>
-                <ImageSlot id={p.slot} shape="rect" fit="cover" sizes="(max-width: 860px) calc(100vw - 80px), 360px" placeholder={`Drop a ${p.category.toLowerCase()} photo`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+                <ImageSlot id={p.slot} src={p.image} shape="rect" fit="cover" sizes="(max-width: 860px) calc(100vw - 80px), 360px" placeholder={`Drop a ${p.category.toLowerCase()} photo`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
                 <div style={{ position: "absolute", inset: 0, background: `linear-gradient(155deg, ${p.accent}33, ${p.accent}aa)`, mixBlendMode: "multiply", pointerEvents: "none" }} />
               </div>
               <div style={{ fontFamily: "var(--font-ui)", fontSize: 11, fontWeight: 700, letterSpacing: ".12em", textTransform: "uppercase", color: p.accent, margin: "16px 0 8px" }}>{p.category}</div>
@@ -96,7 +96,7 @@ export function ArticleClient({ post, blocks, related }: { post: Post; blocks: A
   return (
     <div data-screen-label="Article">
       <header data-hero style={{ position: "relative", minHeight: "78vh", background: "#161412", color: "#FDFAF5", overflow: "hidden", display: "flex", alignItems: "flex-end" }}>
-        <ImageSlot id={post.slot} shape="rect" fit="cover" priority sizes="100vw" placeholder={`Drop the ${post.category.toLowerCase()} hero photo`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+        <ImageSlot id={post.slot} src={post.image} shape="rect" fit="cover" priority sizes="100vw" placeholder={`Drop the ${post.category.toLowerCase()} hero photo`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
         <div style={{ position: "absolute", inset: 0, background: `linear-gradient(150deg, ${post.accent}40, rgba(11,16,13,.6))`, mixBlendMode: "multiply", pointerEvents: "none" }} />
         <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(10,8,6,.5) 0%, transparent 32%, transparent 46%, rgba(10,8,6,.84) 100%)", pointerEvents: "none" }} />
         <div style={{ position: "relative", maxWidth: 880, margin: "0 auto", padding: "0 40px 72px", width: "100%", textAlign: "center" }}>

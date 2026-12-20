@@ -69,3 +69,22 @@ export function validateImageContent(req: Request, res: Response, next: NextFunc
 
     next();
 }
+
+// multer reports a rejected file (wrong type, over 5MB) as a plain Error with
+// no status, which the global handler turns into a 500. Wrap the parser so the
+// admin sees a 400 that says what was wrong with the file.
+export function singleImage(field: string) {
+    const parse = uploadMiddleware.single(field);
+    return (req: Request, res: Response, next: NextFunction) => {
+        parse(req, res, (err?: unknown) => {
+            if (!err) return next();
+            const tooLarge = err instanceof multer.MulterError && err.code === 'LIMIT_FILE_SIZE';
+            const message = tooLarge
+                ? 'Image is larger than 5MB.'
+                : err instanceof multer.MulterError
+                    ? 'Send one image in the "' + field + '" field.'
+                    : 'Only JPEG, PNG, and WebP images are allowed.';
+            res.status(tooLarge ? 413 : 400).json({ error: message });
+        });
+    };
+}

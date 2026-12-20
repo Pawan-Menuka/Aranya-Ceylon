@@ -24,7 +24,7 @@ function RIcon({ name, size = 18, stroke = "currentColor", w = 1.7 }: { name: st
 function RecipeImage({ recipe, ratio = "3 / 2", radius = 9 }: { recipe: Recipe; ratio?: string; radius?: number }) {
   return (
     <div style={{ position: "relative", borderRadius: radius, overflow: "hidden", aspectRatio: ratio }}>
-      <ImageSlot id={recipe.slot} shape="rect" fit="cover" sizes="(max-width: 720px) calc(100vw - 80px), (max-width: 1024px) calc(50vw - 50px), (max-width: 1280px) calc(33vw - 43px), 380px" placeholder={`Drop a photo of ${recipe.title}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
+      <ImageSlot id={recipe.slot} src={recipe.image} shape="rect" fit="cover" sizes="(max-width: 720px) calc(100vw - 80px), (max-width: 1024px) calc(50vw - 50px), (max-width: 1280px) calc(33vw - 43px), 380px" placeholder={`Drop a photo of ${recipe.title}`} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", display: "block" }} />
       <div style={{ position: "absolute", inset: 0, background: `linear-gradient(155deg, ${recipe.accent}33, ${recipe.accent}aa)`, mixBlendMode: "multiply", pointerEvents: "none" }} />
     </div>
   );
@@ -113,9 +113,10 @@ function RecipeChips({ value, onChange }: { value: string; onChange: (c: string)
 
 export function RecipesClient({ recipes }: { recipes: Recipe[] }) {
   const [course, setCourse] = React.useState("All");
-  const featured = recipes.find((r) => r.featured) || recipes[0];
+  // Undefined when there are no recipes yet: the page must still render (audit #53).
+  const featured: Recipe | undefined = recipes.find((r) => r.featured) || recipes[0];
   const grid = React.useMemo(() => {
-    if (course === "All") return recipes.filter((r) => r.slug !== featured.slug);
+    if (course === "All") return featured ? recipes.filter((r) => r.slug !== featured.slug) : recipes;
     return recipes.filter((r) => r.course === course);
   }, [course, recipes, featured]);
 
@@ -130,13 +131,13 @@ export function RecipesClient({ recipes }: { recipes: Recipe[] }) {
           <Reveal delay={150}><p className="prose" style={{ fontSize: 18, color: "rgba(253,250,245,.8)", margin: "0 auto", maxWidth: 560 }}>Curries roasted dark, spice-warmed bakes and slow evening drinks — the dishes our spices were grown for, written to actually cook from.</p></Reveal>
         </div>
       </header>
-      {course === "All" && <FeaturedRecipe recipe={featured} />}
+      {course === "All" && featured && <FeaturedRecipe recipe={featured} />}
       <section style={{ background: "var(--bg)", padding: "48px 0 96px" }}>
         <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 40px" }}>
           <div style={{ marginBottom: 44 }}><RecipeChips value={course} onChange={setCourse} /></div>
           {grid.length === 0 ? (
             <div style={{ textAlign: "center", padding: "70px 0" }}>
-              <h3 className="disp" style={{ fontSize: 28, color: "var(--ink)", margin: 0 }}>No recipes in {course} yet</h3>
+              <h3 className="disp" style={{ fontSize: 28, color: "var(--ink)", margin: 0 }}>{course === "All" ? "No recipes yet" : `No recipes in ${course} yet`}</h3>
               <p style={{ fontFamily: "var(--font-ui)", fontSize: 15, color: "var(--muted)", marginTop: 8 }}>More are simmering — check back soon.</p>
             </div>
           ) : (

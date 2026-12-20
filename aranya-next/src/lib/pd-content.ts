@@ -158,14 +158,41 @@ const PD_CONTENT: Record<string, PDContent> = {
   },
 };
 
+const escapeHtml = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+// The product's own description, as story paragraphs and a short tagline for
+// the meta description and JSON-LD (audit #51). Plain text: escaped, not parsed.
+function fromDescription(description: string): { story: string[]; tagline: string } {
+  const paragraphs = description.split(/\n\s*\n/).map((p) => p.replace(/\s+/g, " ").trim()).filter(Boolean);
+  const first = paragraphs[0] ?? "";
+  const tagline = first.length <= 160 ? first : first.slice(0, 157).replace(/\s+\S*$/, "") + "…";
+  return { story: paragraphs.map(escapeHtml), tagline };
+}
+
 export function pdContent(spice: Spice): PDContent {
+  // Hand-written copy stays as designed. Every other product tells its own
+  // description instead of the generic story (audit #51).
+  const curated = curatedContent(spice);
+  if (curated) return curated;
+  const base = uncuratedContent(spice);
+  if (!spice.description?.trim()) return base;
+  return { ...base, ...fromDescription(spice.description) };
+}
+
+function curatedContent(spice: Spice): PDContent | undefined {
   const exact = PD_CONTENT[spice.name];
   if (exact) return exact;
   // match by leading word ("Ceylon Cinnamon Quills" -> "Ceylon Cinnamon")
   const key = Object.keys(PD_CONTENT).find((k) => spice.name.startsWith(k.split(" ").slice(0, 2).join(" ")));
-  if (key) return PD_CONTENT[key];
+  return key ? PD_CONTENT[key] : undefined;
+}
+
+function uncuratedContent(spice: Spice): PDContent {
+  // No curated copy: only what the product's data supports. No invented
+  // flavour scores or grading claims (audit #51); FlavourProfile shows the
+  // flavour column only when there are scores to show.
   return {
-    tagline: spice.latin + " — single-origin, shipped at peak aroma.",
+    tagline: (spice.latin ? spice.latin + " — " : "") + "single-origin, shipped at peak aroma.",
     storyTitle: "Single-origin, shipped at peak aroma",
     story: [
       "Sourced from " + spice.origin + " and graded for export, this " + spice.name.toLowerCase() + " reaches you within weeks of harvest — not years of warehousing. Aroma is the whole point, and aroma fades, so we move fast and ship small.",
@@ -173,13 +200,9 @@ export function pdContent(spice: Spice): PDContent {
     ],
     quote: "Spice, as the forest intended.",
     quoteBy: "Aranya Ceylon",
-    flavour: [["Aroma", 90], ["Sweetness", 55], ["Warmth", 60], ["Citrus", 45], ["Woody", 50]],
-    specs: [
-      ["Botanical name", spice.latin], ["Origin", spice.origin],
-      ["Harvest", "Seasonal, hand-picked"], ["Grade", "Export select"],
-      ["Form", "Whole, milled to order"], ["Certification", "GI Protected · Organic"],
-      ["Shelf life", "24 months, sealed & cool"], ["Packed", "Resealable kraft pouch"],
-    ],
+    flavour: [],
+    specs: ([["Botanical name", spice.latin], ["Origin", spice.origin], ["Certification", ""]] as [string, string][])
+      .filter(([k, v]) => k === "Certification" || !!v),
     pairings: ["Rice", "Coconut", "Black tea", "Slow braises", "Root vegetables", "Citrus"],
     uses: [
       ["Everyday cooking", "Bloom in oil at the start of a dish to release its essential oils."],

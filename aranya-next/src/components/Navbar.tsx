@@ -35,11 +35,25 @@ export function Navbar({
   const pathname = usePathname();
   const router = useRouter();
   const [appearance, setAppearance] = React.useState({ pathname, heroMode, solid: heroMode ? 0 : 1, hidden: false });
+  // Phone menu (audit #48). Only reachable below 860px, where CSS hides the
+  // desktop links and search; it closes on navigation.
+  const [menuOpen, setMenuOpen] = React.useState(false);
+  React.useEffect(() => { setMenuOpen(false); }, [pathname]);
+  React.useEffect(() => {
+    if (!menuOpen) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMenuOpen(false); };
+    const onResize = () => { if (window.innerWidth > 860) setMenuOpen(false); };
+    window.addEventListener("keydown", onKey);
+    window.addEventListener("resize", onResize);
+    return () => { window.removeEventListener("keydown", onKey); window.removeEventListener("resize", onResize); };
+  }, [menuOpen]);
   // The navbar persists across routes: never render the preceding page's
   // hidden/glass state while the new page's hero is being measured.
-  const { solid, hidden } = appearance.pathname === pathname && appearance.heroMode === heroMode
+  const settled = appearance.pathname === pathname && appearance.heroMode === heroMode
     ? appearance
     : { solid: heroMode ? 0 : 1, hidden: false };
+  const solid = menuOpen ? 1 : settled.solid;
+  const hidden = menuOpen ? false : settled.hidden;
 
   React.useEffect(() => {
     let raf = 0, last = window.scrollY, direction: "up" | "down" = "up", span = window.innerHeight * 2;
@@ -111,13 +125,14 @@ export function Navbar({
       />
       {/* utility strip */}
       <div
+        className="nb-strip"
         style={{
           height: 34, background: stripBg, backdropFilter: "blur(8px)", color: light,
           display: "flex", alignItems: "center", justifyContent: "space-between", padding: "0 28px",
           borderBottom: `1px solid ${border}`, transition: "background .35s",
         }}
       >
-        <span style={{ fontFamily: "var(--font-ui)", fontSize: 11.5, letterSpacing: ".05em" }}>Direct from the hill country farms of Sri Lanka</span>
+        <span className="nb-tag" style={{ fontFamily: "var(--font-ui)", fontSize: 11.5, letterSpacing: ".05em" }}>Direct from the hill country farms of Sri Lanka</span>
         <span style={{ fontFamily: "var(--font-ui)", fontSize: 11.5, display: "inline-flex", gap: 16, alignItems: "center" }}>
           <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}><Icon name="globe" size={13} stroke={light} /> {market_.ship}</span>
           <span style={{ fontWeight: 700, letterSpacing: ".06em", display: "inline-flex", alignItems: "center", gap: 3 }}>{market_.cur} <Icon name="chevron" size={12} stroke={light} /></span>
@@ -125,15 +140,15 @@ export function Navbar({
       </div>
       {/* main bar */}
       <div style={{ background: barBg, backdropFilter: "blur(10px)", borderBottom: `1px solid ${border}`, boxShadow: shadow, transition: "background .35s, box-shadow .35s" }}>
-        <div style={{ maxWidth: 1280, margin: "0 auto", height: 72, display: "flex", alignItems: "center", gap: 34, padding: "0 34px" }}>
+        <div className="nb-inner" style={{ maxWidth: 1280, margin: "0 auto", height: 72, display: "flex", alignItems: "center", gap: 34, padding: "0 34px" }}>
           <Link href="/" style={{ display: "flex", alignItems: "center", gap: 11 }}>
             <Seal size={40} tone="light" />
             <span style={{ display: "flex", flexDirection: "column", lineHeight: 1 }}>
-              <span className="disp" style={{ fontSize: 26, color: light, letterSpacing: ".02em", whiteSpace: "nowrap" }}>Aranya Ceylon</span>
+              <span className="disp nb-word" style={{ fontSize: 26, color: light, letterSpacing: ".02em", whiteSpace: "nowrap" }}>Aranya Ceylon</span>
               <span style={{ fontFamily: "var(--font-ui)", fontSize: 8.5, letterSpacing: ".34em", color: "#E6B860", fontWeight: 600, textTransform: "uppercase", marginTop: 3, whiteSpace: "nowrap" }}>Forest Sourced Spices</span>
             </span>
           </Link>
-          <nav style={{ display: "flex", gap: 25, marginLeft: 6 }}>
+          <nav className="nb-links" style={{ display: "flex", gap: 25, marginLeft: 6 }}>
             {NAV_LINKS.map((l) => {
               const active = l.match.some((m) => pathname === m || pathname.startsWith(m + "/"));
               return (
@@ -143,8 +158,9 @@ export function Navbar({
               );
             })}
           </nav>
-          <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 15 }}>
+          <div className="nb-actions" style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 15 }}>
             <form
+              className="nb-search"
               onSubmit={(e) => {
                 e.preventDefault();
                 const q = (e.currentTarget.elements.namedItem("q") as HTMLInputElement).value.trim();
@@ -164,8 +180,46 @@ export function Navbar({
                 <span style={{ position: "absolute", top: -4, right: -5, minWidth: 16, height: 16, padding: "0 4px", background: "var(--accent)", color: "#fff", borderRadius: 999, fontFamily: "var(--font-ui)", fontSize: 10, fontWeight: 700, display: "grid", placeItems: "center", lineHeight: 1 }}>{cart.count}</span>
               )}
             </button>
+            <button
+              className="nb-menu" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} aria-controls="nb-panel"
+              onClick={() => setMenuOpen((o) => !o)}
+              style={{ display: "none", placeItems: "center", padding: 3, background: "none", border: 0, cursor: "pointer" }}
+            >
+              <Icon name={menuOpen ? "close" : "menu"} size={21} stroke={light} />
+            </button>
           </div>
         </div>
+        {menuOpen && (
+          <div id="nb-panel" className="nb-panel" style={{ borderTop: `1px solid ${border}`, padding: "14px 18px 18px" }}>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const q = (e.currentTarget.elements.namedItem("q") as HTMLInputElement).value.trim();
+                setMenuOpen(false);
+                router.push("/search" + (q ? "?q=" + encodeURIComponent(q) : ""));
+              }}
+              style={{ display: "flex", alignItems: "center", gap: 8, background: "rgba(253,250,245,.14)", border: "1px solid rgba(253,250,245,.3)", borderRadius: 999, padding: "10px 14px" }}
+            >
+              <button type="submit" aria-label="Search" style={{ background: "none", border: 0, padding: 0, cursor: "pointer", display: "grid", placeItems: "center", flex: "0 0 auto" }}>
+                <Icon name="search" size={17} stroke="rgba(253,250,245,.85)" />
+              </button>
+              <input name="q" placeholder="Search spices…" enterKeyHint="search" style={{ background: "transparent", border: 0, outline: 0, color: light, fontFamily: "var(--font-ui)", fontSize: 16, width: "100%" }} />
+            </form>
+            <nav style={{ display: "flex", flexDirection: "column", marginTop: 8 }}>
+              {NAV_LINKS.map((l) => {
+                const active = l.match.some((m) => pathname === m || pathname.startsWith(m + "/"));
+                return (
+                  <Link
+                    key={l.label} href={l.href} onClick={() => setMenuOpen(false)}
+                    style={{ fontFamily: "var(--font-ui)", fontSize: 16, fontWeight: 600, letterSpacing: ".02em", color: active ? "#fff" : linkCol, padding: "12px 2px", borderBottom: "1px solid rgba(253,250,245,.1)" }}
+                  >
+                    {l.label}
+                  </Link>
+                );
+              })}
+            </nav>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -49,23 +49,23 @@ export async function generateStaticParams() {
 
 export async function generateMetadata({ params: paramsPromise }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const params = await paramsPromise;
-  const recipe = (await fetchRecipeBySlug(params.slug)) ?? getRecipe(params.slug);
+  const recipe = (await fetchRecipeBySlug(params.slug)) ?? (DEMO_MODE ? getRecipe(params.slug) : undefined);
   if (!recipe) return { title: "Recipe not found" };
   return {
     title: recipe.title,
     description: recipe.dek,
     alternates: { canonical: `/recipes/${recipe.slug}` },
-    openGraph: { title: recipe.title, description: recipe.dek, type: "article" },
+    openGraph: { title: recipe.title, description: recipe.dek, type: "article", ...(recipe.image ? { images: [recipe.image] } : {}) },
   };
 }
 
 export default async function RecipeDetailPage({ params: paramsPromise }: { params: Promise<{ slug: string }> }) {
   const params = await paramsPromise;
   const market = await resolveMarket();
-  const recipe = (await fetchRecipeBySlug(params.slug)) ?? getRecipe(params.slug);
+  const recipe = (await fetchRecipeBySlug(params.slug)) ?? (DEMO_MODE ? getRecipe(params.slug) : undefined);
   if (!recipe) notFound();
 
-  const allRecipes = (await fetchRecipes()) ?? RECIPES;
+  const allRecipes = (await fetchRecipes()) ?? (DEMO_MODE ? RECIPES : []);
   const related = allRecipes.filter((r) => r.slug !== recipe.slug).slice(0, 3);
   const shopSpices = await resolveShopSpices(recipe);
 
@@ -82,6 +82,7 @@ export default async function RecipeDetailPage({ params: paramsPromise }: { para
     recipeIngredient: recipe.ingredients.flatMap((g) => g.items),
     recipeInstructions: recipe.method.map((step) => ({ "@type": "HowToStep", text: step })),
     author: { "@type": "Organization", name: "Aranya Ceylon" },
+    ...(recipe.image ? { image: recipe.image } : {}),
   };
 
   return (

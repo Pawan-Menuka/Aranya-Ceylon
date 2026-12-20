@@ -30,7 +30,8 @@ interface Review {
   title: string;
   body: string;
   createdAt: string;
-  user: { id: string; name: string };
+  // Already shortened by the API ("Amara W."); no user id is sent (audit #56).
+  user: { name: string };
 }
 
 export interface Product {
@@ -100,6 +101,8 @@ export interface Blog {
   viewCount: number;
   seoTitle?: string;
   seoDesc?: string;
+  // Cover photo uploaded from the console (audit #52).
+  imageUrl?: string | null;
 }
 
 interface OrderItem {
@@ -190,6 +193,9 @@ export interface Spice {
   // (BUG-20). Absent for demo/offline Spice objects.
   certifications?: string[];
   reviewItems?: Review[];
+  // The product's own long description (plain text) from the API, when this
+  // card came from a full product read. The detail page shows it (audit #51).
+  description?: string;
 }
 
 // Catalog view model = Spice + the facet/sort fields the /products page filters on

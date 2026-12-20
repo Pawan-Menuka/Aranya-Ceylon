@@ -5,7 +5,8 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import type { Request, Response } from 'express';
-import { validateImageContent } from './upload.js';
+import { Readable } from 'node:stream';
+import { validateImageContent, singleImage } from './upload.js';
 
 // Minimal magic-byte prefixes for the three accepted formats.
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00]);
@@ -65,5 +66,59 @@ describe('validateImageContent', () => {
 
         expect(next).toHaveBeenCalledOnce();
         expect(res.status).not.toHaveBeenCalled();
+    });
+});
+
+
+// singleImage: multer's own rejections become a 4xx that names the problem
+// instead of falling through to the global 500 (audit #52 cover uploads).
+function multipart(field: string, type: string, bytes: Buffer) {
+    const boundary = 'XBOUNDARY';
+    const body = Buffer.concat([
+        Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="${field}"; filename="a"\r\nContent-Type: ${type}\r\n\r\n`),
+        bytes,
+        Buffer.from(`\r\n--${boundary}--\r\n`),
+    ]);
+    return Object.assign(Readable.from([body]), {
+        method: 'POST',
+        headers: { 'content-type': `multipart/form-data; boundary=${boundary}`, 'content-length': String(body.length) },
+    }) as unknown as Request;
+}
+function runSingle(req: Request) {
+    const res = mockRes();
+    return new Promise<{ res: typeof res; next: boolean }>((resolve) => {
+        (res.json as unknown as { mockImplementation: (f: (b: unknown) => unknown) => void }).mockImplementation((b: unknown) => {
+            res.body = b; resolve({ res, next: false }); return res;
+        });
+        singleImage('image')(req, res, () => resolve({ res, next: true }));
+    });
+}
+
+describe('singleImage', () => {
+    it('passes a JPEG through with the file attached', async () => {
+        const req = multipart('image', 'image/jpeg', JPEG);
+        const { next } = await runSingle(req);
+        expect(next).toBe(true);
+        expect((req as Request & { file?: Express.Multer.File }).file?.buffer.equals(JPEG)).toBe(true);
+    });
+
+    it('answers 400 for a type outside JPEG/PNG/WebP', async () => {
+        const { res, next } = await runSingle(multipart('image', 'image/svg+xml', SPOOF));
+        expect(next).toBe(false);
+        expect(res.statusCode).toBe(400);
+        expect(res.body).toEqual({ error: 'Only JPEG, PNG, and WebP images are allowed.' });
+    });
+
+    it('answers 413 for a file over 5MB', async () => {
+        const big = Buffer.concat([JPEG, Buffer.alloc(5 * 1024 * 1024 + 1)]);
+        const { res } = await runSingle(multipart('image', 'image/jpeg', big));
+        expect(res.statusCode).toBe(413);
+        expect(res.body).toEqual({ error: 'Image is larger than 5MB.' });
+    });
+
+    it('answers 400 for a file sent under another field name', async () => {
+        const { res } = await runSingle(multipart('images', 'image/jpeg', JPEG));
+        expect(res.statusCode).toBe(400);
+        expect(res.body).toEqual({ error: 'Send one image in the "image" field.' });
     });
 });

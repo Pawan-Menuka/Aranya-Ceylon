@@ -116,7 +116,28 @@ const AC_STEPS = [
   { key: "out", label: "Out for delivery", note: "With the courier for delivery today." },
   { key: "delivered", label: "Delivered", note: "Left at your door — enjoy the harvest." },
 ];
-const STATUS_INDEX: Record<string, number> = { processing: 1, in_transit: 3, out_for_delivery: 4, delivered: 5 };
+const STATUS_INDEX: Record<string, number> = { awaiting_payment: 0, processing: 1, in_transit: 3, out_for_delivery: 4, delivered: 5 };
+
+// Orders still on their way to the customer (audit #49). Cancelled and refunded
+// orders are finished, not "in progress", and never an active shipment.
+const OPEN_STATUSES = new Set(["awaiting_payment", "processing", "in_transit", "out_for_delivery"]);
+export function acIsOpen(status: string): boolean {
+  return OPEN_STATUSES.has(status);
+}
+// One honest line for an order's state. Real orders carry no delivery estimate,
+// so nothing here may print an ETA that does not exist ("Arriving undefined").
+export function acStatusLine(order: AccountOrder): string {
+  switch (order.status) {
+    case "delivered": return order.deliveredLabel ? "Delivered " + order.deliveredLabel : "Delivered";
+    case "out_for_delivery": return "Arriving today";
+    case "in_transit": return order.etaLabel ? "Arriving " + order.etaLabel : "On its way";
+    case "processing": return "Being prepared";
+    case "awaiting_payment": return "Awaiting payment";
+    case "cancelled": return "Cancelled";
+    case "refunded": return "Refunded";
+    default: return acStatusMeta(order.status).label;
+  }
+}
 
 export const ACCOUNT: AccountData = {
   user: DEMO_ACCOUNT_USER,
@@ -187,6 +208,7 @@ export function acOrderTotal(o: AccountOrder, market: Market): number {
 export interface StatusMeta { label: string; tone: "amber" | "forest" | "muted"; short: string }
 export function acStatusMeta(status: string): StatusMeta {
   const map: Record<string, StatusMeta> = {
+    awaiting_payment: { label: "Awaiting payment", tone: "amber", short: "Awaiting payment" },
     processing: { label: "Processing", tone: "amber", short: "Processing" },
     in_transit: { label: "In transit", tone: "forest", short: "In transit" },
     out_for_delivery: { label: "Out for delivery", tone: "forest", short: "Out for delivery" },
@@ -204,9 +226,15 @@ export function acBuildTimeline(order: AccountOrder, statusOverride?: string): T
   (order.events || []).forEach((e) => (byStep[e.step] = e));
   return AC_STEPS.map((st, i) => {
     const ev = byStep[st.key];
-    let state: TimelineStep["state"] = i < curIdx ? "done" : i === curIdx ? "active" : "pending";
+    let state: TimelineStep["state"];
+    // A cancelled or refunded order has no current step: show only what happened.
+    if (curIdx === undefined) state = ev ? "done" : "pending";
+    else state = i < curIdx ? "done" : i === curIdx ? "active" : "pending";
     if (status === "delivered" && i <= curIdx) state = "done";
-    return { key: st.key, label: st.label, note: st.note, state, at: ev ? ev.at : null, loc: ev ? ev.loc : null };
+    const note = st.key === "placed" && status === "awaiting_payment"
+      ? "We received your order and are waiting for the payment to be confirmed."
+      : st.note;
+    return { key: st.key, label: st.label, note, state, at: ev ? ev.at : null, loc: ev ? ev.loc : null };
   });
 }
 
@@ -231,7 +259,7 @@ export function wishlistSpices(keys: string[]): Spice[] {
 // must NOT read as "delivered" — that misinformed customers about the outcome
 // of their order (BUG-18).
 const BACKEND_STATUS_MAP: Record<string, string> = {
-  PENDING: "processing",
+  PENDING: "awaiting_payment", // not paid yet: never "payment received" (audit #49)
   PAID: "processing",
   PROCESSING: "processing",
   SHIPPED: "in_transit",
@@ -285,8 +313,8 @@ export function toAccountOrder(order: Order): AccountOrder {
     const slug = it.product?.slug ?? `product-${idx}`;
     const pal = paletteFor(slug);
     const unitPriceNum = parseFloat(it.unitPrice || "0");
-    const weightGrams = it.variant?.weight ?? 100;
-    const weightStr = weightGrams < 100 ? "50g" : weightGrams > 100 ? "250g" : "100g";
+    // The real pack size, not a guess rounded to 50/100/250g (audit #55).
+    const weightStr = it.variant?.weight ? `${it.variant.weight}g` : "—";
     const backendIds = it.product?.id && it.variant?.id
       ? { productId: it.product.id, variantId: it.variant.id }
       : undefined;
@@ -302,8 +330,10 @@ export function toAccountOrder(order: Order): AccountOrder {
       base: pal.base,
       deep: pal.deep,
       surface: pal.surface,
-      usd: order.currency === "USD" ? unitPriceNum : unitPriceNum / 148,
-      lkr: order.currency === "LKR" ? unitPriceNum : unitPriceNum * 148,
+      // A live order shows only in the currency it was charged in
+      // (orderMarketOf), so there is no converted figure to invent (audit #55).
+      usd: order.currency === "USD" ? unitPriceNum : 0,
+      lkr: order.currency === "LKR" ? unitPriceNum : 0,
       backendIds,
     };
   });
@@ -318,7 +348,11 @@ export function toAccountOrder(order: Order): AccountOrder {
   // customer sees matches what they paid (discount/gift/express included) rather
   // than a client-side recomputation (BUG-18).
   const totalNum = parseFloat(String(order.total ?? "0")) || 0;
-  const deliveredLabel = order.status === "DELIVERED" ? placedLabel : undefined;
+  // The delivery date is when the DELIVERED event happened, not when the order was placed.
+  const deliveredEvent = order.status === "DELIVERED" ? (order.timeline ?? []).find((t) => t.status === "DELIVERED") : undefined;
+  const deliveredLabel = deliveredEvent
+    ? new Date(deliveredEvent.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })
+    : undefined;
 
   return {
     id: formatOrderNumber(order.id),

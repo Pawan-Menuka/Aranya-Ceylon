@@ -10,6 +10,7 @@ import {
   type AdminRecipe, type AdminRecipeInput,
 } from "@/lib/api/admin";
 import { DEMO_MODE } from "@/lib/demo";
+import { AdminCoverImage } from "./AdminCoverImage";
 
 const COURSES = ["Curries & Mains", "Sweet & Bakes", "Drinks", "Sides & Basics"];
 const DIFFICULTIES = ["Easy", "Medium", "Hard"];
@@ -146,6 +147,7 @@ function RecipeEditor({ recipe, onClose, onSave, onDelete }: {
   const [ingredientsRaw, setIngredientsRaw] = React.useState(serializeIngredients(recipe.ingredients));
   const [methodRaw, setMethodRaw] = React.useState((recipe.method ?? []).join("\n"));
   const [tipsRaw, setTipsRaw] = React.useState((recipe.tips ?? []).join("\n"));
+  const [imageUrl, setImageUrl] = React.useState<string | null>(recipe.imageUrl ?? null);
 
   // Auto-slug from title when new
   React.useEffect(() => {
@@ -189,6 +191,8 @@ function RecipeEditor({ recipe, onClose, onSave, onDelete }: {
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: 24, display: "flex", flexDirection: "column", gap: 16 }}>
+          <AdminCoverImage kind="recipes" id={isNew ? undefined : recipe.id} accent={recipe.accent || "#3C3A36"} imageUrl={imageUrl} onChange={setImageUrl} />
+
           <div className="ad-field"><label className="ad-label">Title</label>
             <input className="ad-input" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Recipe title…" />
           </div>

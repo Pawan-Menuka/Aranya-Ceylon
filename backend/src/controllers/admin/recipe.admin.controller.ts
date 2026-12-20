@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { prisma } from '../../lib/prisma.js';
 import { auditPublicMutation } from '../../lib/audit-public-mutation.js';
 import { publicMutation } from '../../lib/public-mutation.js';
+import { removeFromStorage } from './content-image.admin.controller.js';
 import { z } from 'zod';
 
 const ingredientGroupSchema = z.object({
@@ -106,6 +107,8 @@ export async function deleteRecipe(req: Request, res: Response) {
     if (!existing) { res.status(404).json({ error: 'Recipe not found' }); return; }
 
     await publicMutation(tx => tx.recipe.delete({ where: { id } }), () => ['/recipes', '/search', `/recipes/${existing.slug}`]);
+    // The row is gone; drop its cover file too (a failed cleanup is only logged).
+    await removeFromStorage(existing.imagePublicId);
 
     await auditPublicMutation({
         req, event: 'RECIPE_DELETE',

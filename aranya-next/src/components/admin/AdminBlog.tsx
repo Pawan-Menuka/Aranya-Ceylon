@@ -7,6 +7,7 @@ import { ADMIN, type AdminBlogPost } from "@/lib/admin-data";
 import { AIcon, Pill, FlagRow } from "./AdminPrimitives";
 import { createBlog, updateBlog, deleteBlog, getAdminBlog, listAdminBlogs, type BlogPublishMode, type AdminBlogPost as ApiBlogPost } from "@/lib/api/admin";
 import { DEMO_MODE } from "@/lib/demo";
+import { AdminCoverImage } from "./AdminCoverImage";
 
 function backendBlogToAdmin(b: ApiBlogPost): AdminBlogPost {
   const statusMap: Record<string, string> = { DRAFT: "Draft", SCHEDULED: "Scheduled", PUBLISHED: "Published" };
@@ -101,6 +102,7 @@ function BlogEditor({ post, onClose, onSave, onDelete }: { post: BlogDraft; onCl
   const [scheduleTime, setScheduleTime] = React.useState("09:00");
   const [busy, setBusy] = React.useState(false);
   const [editorError, setEditorError] = React.useState<string | null>(null);
+  const [imageUrl, setImageUrl] = React.useState<string | null>(null);
   const set = <K extends keyof AdminBlogPost>(k: K, v: AdminBlogPost[K]) => setP((x) => ({ ...x, [k]: v }));
   React.useEffect(() => {
     const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
@@ -119,6 +121,7 @@ function BlogEditor({ post, onClose, onSave, onDelete }: { post: BlogDraft; onCl
         if (!alive) return;
         setContent(blog.content ?? "");
         setExcerpt(blog.seoDesc ?? "");
+        setImageUrl(blog.imageUrl ?? null);
         if (blog.scheduledAt) {
           const d = new Date(blog.scheduledAt);
           const pad = (n: number) => String(n).padStart(2, "0");
@@ -144,10 +147,7 @@ function BlogEditor({ post, onClose, onSave, onDelete }: { post: BlogDraft; onCl
         </div>
 
         <div style={{ flex: 1, overflowY: "auto", padding: 24, display: "flex", flexDirection: "column", gap: 18 }}>
-          <div style={{ height: 150, borderRadius: 12, background: `linear-gradient(135deg, ${p.accent} 0%, ${p.accent}aa 100%)`, position: "relative", overflow: "hidden", display: "grid", placeItems: "center" }}>
-            <div className="grain" style={{ position: "absolute", inset: 0 }} />
-            <span style={{ position: "absolute", left: 12, bottom: 10, fontSize: 9, letterSpacing: ".12em", textTransform: "uppercase", color: "rgba(255,255,255,.7)", fontWeight: 700 }}>Cover image</span>
-          </div>
+          <AdminCoverImage kind="blogs" id={backendId} accent={p.accent} imageUrl={imageUrl} onChange={setImageUrl} />
 
           <div className="ad-field"><label className="ad-label">Title</label><input className="ad-input" value={p.title} onChange={(e) => set("title", e.target.value)} placeholder="A compelling headline…" /></div>
           <div className="ad-field"><label className="ad-label">Excerpt / dek</label><textarea className="ad-textarea" placeholder="One or two sentences that sell the read…" value={excerpt} onChange={(e) => setExcerpt(e.target.value)} /></div>

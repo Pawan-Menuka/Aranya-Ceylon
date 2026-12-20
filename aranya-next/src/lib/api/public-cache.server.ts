@@ -36,6 +36,19 @@ async function canonicalCookie(value: string | undefined, secret: string, fallba
   return `${header}.${payload}.${Buffer.from(signature).toString("base64url")}`;
 }
 
+// Marks this server's own catalogue reads so the API counts them in the
+// storefront's bucket, not one shared per-IP bucket (audit #50). Constant per
+// secret: Next's data cache keys include headers, so it must not vary.
+let readToken: Promise<string | undefined> | undefined;
+export function storefrontReadToken(secret = process.env.BFF_CLIENT_IP_SECRET): Promise<string | undefined> {
+  if (!secret || secret.trim().length < 32) return Promise.resolve(undefined);
+  return (async () => {
+    const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode("aranya-storefront-public-read:v1"));
+    return Buffer.from(signature).toString("base64url");
+  })();
+}
+
 export async function fetchPublicServer<T>(
   resource: { path: string; tags: string[]; ttl: number }, options: PublicRequestOptions,
 ): Promise<T> {
@@ -53,6 +66,9 @@ export async function fetchPublicServer<T>(
     // The only upstream cookie is market. No login, refresh or guest cart identity.
     const headers = new Headers();
     if (marketCookie) headers.set("cookie", `x-market=${marketCookie}`);
+    readToken ??= storefrontReadToken();
+    const token = await readToken;
+    if (token) headers.set("x-aranya-storefront-read", token);
     signal.throwIfAborted();
     const finishMetric = beginPublicReadMetric(resource.path, shared);
     let status = 0;

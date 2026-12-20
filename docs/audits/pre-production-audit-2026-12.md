@@ -174,7 +174,7 @@ Design notes:
 - **The lockout (#44) lives in memory**, like the existing per-IP limiters. That is correct for one API instance. Running several instances would need a shared store for both (backlog).
 - **The step-up (#43) takes the password in the request body.** It is removed from the body before the controller runs, so it can't reach logs or audit diffs.
 
-**Wave 3 test gate: PASSED. All 8 local checks ran; none skipped. Check 9 (PR CI) is recorded below once it has run.**
+**Wave 3 test gate: PASSED. All 9 checks ran; none skipped.** Check 9: PR #197 CI 4/4 green (including Performance smoke); merged into `Develop` as a9c000d.
 
 | # | Check | Result |
 |---|---|---|
@@ -215,15 +215,59 @@ Live checks, on a backend given a throwaway `TWO_FACTOR_ENCRYPTION_KEY` for the 
 
 | # | Severity | File:line | Finding | Fix approach | Status |
 |---|---|---|---|---|---|
-| 48 | High | `components/Navbar.tsx:96-170`; `app/globals.css` | **No mobile navigation**: at 375 px the header runs to x=904 — **Cart, Account and search are unreachable on phones** (confirmed live, W12). | Mobile menu — needs owner design sign-off. | decision |
-| 49 | High | `lib/account-data.ts:332`; `AccountDashboard.tsx:171`; `AccountTracking.tsx:228` | Every open order shows **"Arriving undefined"**; cancelled/refunded orders read as live tracking; unpaid PENDING orders show as "Processing / payment received" (E, D6 — code verified). | Real ETA or omit the phrase; correct status mapping. | pending |
-| 50 | High | `aranya-next/src/lib/api/read-failure.ts:4-6` | **A 429 (or any 4xx except 404) on a server read renders the demo catalogue** — fake prices/ratings, unbuyable. All server reads share one 120/min limiter bucket, so traffic can trigger it (D11 + E — code verified). | Re-throw every non-404 failure in production; exempt the storefront server from the global limiter (signed identity). | pending |
-| 51 | High | `app/(storefront)/products/[slug]/page.tsx:70-112`; `lib/pd-content.ts` | **The product's real description is never shown** — story, meta description and JSON-LD come from a hard-coded table for 6 spices; others get a generic template with invented flavour bars. | Render `product.description`; keep `pd-content` only as fallback. | pending |
-| 52 | High | `components/primitives/ImageSlot.tsx:37-50`; Blog/Recipe schema | **"Drop the … photo" authoring placeholders show to customers** for any journal post or recipe created in the console (no image field) (E, F19). | Add image fields + upload; neutral fallback image. | pending |
-| 53 | Medium | `components/recipes/RecipesClient.tsx`; `components/marketing/GiftsClient.tsx` | `/recipes` and `/gifts` **crash when their list is empty**. | Empty states. | pending |
-| 54 | Medium | `AccountDashboard.tsx:430-481`; `lib/api/request-deadline.ts:16` | Account page: failed wishlist shows **demo items** (with a hard-coded 4.8 rating, LKR with "$"); failed orders show **"0 orders"** with no error. Live: first reads after idle took > 8 s → 504 twice (W6, D9, D10, E). | Error + retry states; never show demo data outside demo mode. | pending |
-| 55 | Medium | `components/account/*` reorder | "Reorder" puts wrong prices in the cart (2.3× for 250 g, 0.6× for 50 g, stale /148 FX); other-market lines silently dropped (D7). | Re-resolve variants from the API. | pending |
-| 56 | Medium | `backend/src/services/product.service.ts:146-151`; `Editorial.tsx:135` | `GET /products/:slug` exposes reviewers' **full names and user ids** (and order ids); PDP shows the full name — goes live with the first approved review (C). | Use the "Amara W." projection used by `/reviews`. | pending |
+| 48 | High | `components/Navbar.tsx:96-170`; `app/globals.css` | **No mobile navigation**: at 375 px the header runs to x=904 — **Cart, Account and search are unreachable on phones** (confirmed live, W12). | Mobile menu — needs owner design sign-off. | done — ☰ menu below 860 px opens a panel with search + Shop/Categories/Blog/About; desktop unchanged. Live: 375 px page width 375 (was 904) |
+| 49 | High | `lib/account-data.ts:332`; `AccountDashboard.tsx:171`; `AccountTracking.tsx:228` | Every open order shows **"Arriving undefined"**; cancelled/refunded orders read as live tracking; unpaid PENDING orders show as "Processing / payment received" (E, D6 — code verified). | Real ETA or omit the phrase; correct status mapping. | done — real status lines ("Delivered 6 Dec 2026", "Awaiting payment", "On its way"), finished orders never live-tracked, PENDING shown as awaiting payment |
+| 50 | High | `aranya-next/src/lib/api/read-failure.ts:4-6` | **A 429 (or any 4xx except 404) on a server read renders the demo catalogue** — fake prices/ratings, unbuyable. All server reads share one 120/min limiter bucket, so traffic can trigger it (D11 + E — code verified). | Re-throw every non-404 failure in production; exempt the storefront server from the global limiter (signed identity). | done — storefront server reads carry an HMAC token (shared BFF_CLIENT_IP_SECRET) and get their own 3000/min bucket; any non-404 read failure reaches the retry screen; gifts/recipes demo fallbacks gated on DEMO_MODE. Owner: set the secret on both apps (deployment checklist) |
+| 51 | High | `app/(storefront)/products/[slug]/page.tsx:70-112`; `lib/pd-content.ts` | **The product's real description is never shown** — story, meta description and JSON-LD come from a hard-coded table for 6 spices; others get a generic template with invented flavour bars. | Render `product.description`; keep `pd-content` only as fallback. | done — products without hand-written copy tell their own description (story, meta description, JSON-LD) instead of the generic template, with no invented flavour scores or grading claims. The 6 curated spices keep their hand-written story (corrected after Performance smoke phase 7 caught the first version replacing it with the one-line catalogue blurb) |
+| 52 | High | `components/primitives/ImageSlot.tsx:37-50`; Blog/Recipe schema | **"Drop the … photo" authoring placeholders show to customers** for any journal post or recipe created in the console (no image field) (E, F19). | Add image fields + upload; neutral fallback image. | done — customers no longer see "Drop …" prompts (plain tinted block). Owner approved cover uploads (2026-12-20): `Blog`/`Recipe` gain `imageUrl` + `imagePublicId` (migration `20261220000000_blog_recipe_cover_images`); `POST/DELETE /admin/{blogs,recipes}/:id/image` (JPEG/PNG/WebP ≤5 MB, magic-byte checked, Cloudinary 2000 px, replaced/removed/deleted-record files cleaned up, storage refusal → 502 with a plain message); the editors' "Cover image" block uploads, previews, replaces and removes; journal and recipe cards, heroes, related, search, og:image and JSON-LD use the upload, else the curated slot photo. `imagePublicId` never leaves the API |
+| 53 | Medium | `components/recipes/RecipesClient.tsx`; `components/marketing/GiftsClient.tsx` | `/recipes` and `/gifts` **crash when their list is empty**. | Empty states. | done — both pages render with empty lists (regression test reproduces the old crash) |
+| 54 | Medium | `AccountDashboard.tsx:430-481`; `lib/api/request-deadline.ts:16` | Account page: failed wishlist shows **demo items** (with a hard-coded 4.8 rating, LKR with "$"); failed orders show **"0 orders"** with no error. Live: first reads after idle took > 8 s → 504 twice (W6, D9, D10, E). | Error + retry states; never show demo data outside demo mode. | done — failed orders/wishlist show "Couldn't load … Try again" and "—" tiles; demo items only in demo mode; wishlist cards use real photo, rating and price |
+| 55 | Medium | `components/account/*` reorder | "Reorder" puts wrong prices in the cart (2.3× for 250 g, 0.6× for 50 g, stale /148 FX); other-market lines silently dropped (D7). | Re-resolve variants from the API. | done — Reorder re-reads products for today's variant and price in the current store; unavailable lines named in a notice; order lines keep the real pack size and charged currency (no /148) |
+| 56 | Medium | `backend/src/services/product.service.ts:146-151`; `Editorial.tsx:135` | `GET /products/:slug` exposes reviewers' **full names and user ids** (and order ids); PDP shows the full name — goes live with the first approved review (C). | Use the "Amara W." projection used by `/reviews`. | done — product read selects only public review fields; reviewer shown as "Amara W."; no user/order ids |
+
+New findings from Wave 4 (Low; added to the backlog, not fixed in this wave):
+
+| # | Severity | File:line | Finding | Fix approach | Status |
+|---|---|---|---|---|---|
+| 91 | Low | `aranya-next/src/app/sitemap.ts` (`recipeEntries`, `journalEntries`) | When the recipe or blog list read fails or is empty, the production sitemap falls back to the **demo** recipe and article slugs, so search engines are sent to URLs that 404. | Gate the fallback on `DEMO_MODE` like the pages (#50); omit the section otherwise. | pending |
+| 92 | Low | `aranya-next/src/lib/pd-content.ts` (generic `pairings` / `uses`) | Products without curated copy still get the same generic "Ways to use it" pairings (Rice, Coconut, Black tea…) whatever the spice. Harmless advice, but not product-specific. | Add pairings/uses fields to the product editor, or hide the section when there is no curated copy. Owner call. | pending |
+
+**Wave 4 test gate** (#48–#56):
+
+1. Unit: `pnpm test:unit` 707/707 (6 new: storefront read token and bucket, review projection).
+2. Regression: 255/255 (15 new: order status and lines, product content, read failures, token parity with the API, empty recipes/gifts render — this one reproduces the old crash on the pre-fix code).
+3. Integration: 20/20 on a disposable local PostgreSQL 18.
+4. e2e: 4/4.
+5. `pnpm typecheck` and `pnpm lint`: clean.
+6. Builds: shared, backend and storefront all succeed.
+7. `pnpm audit --audit-level=critical --prod`: exit 0 (30 known: 5 low, 12 moderate, 13 high; none critical — unchanged).
+8. Live checks (dev DB, throwaway customer `audit+w4@example.com` with one test order):
+   - #48: at 375 px the page is 375 px wide; menu panel, its search and links work; desktop unchanged.
+   - #49: a delivered order reads "Delivered 20 Dec 2026" with "View order"; no live-tracking card for it.
+   - #50: on an API started with a test secret, a token-bearing catalogue read gets `RateLimit-Policy: 3000;w=60`; plain, wrong-token and `/orders` requests stay on 120/min; after a visitor IP hit 429 the storefront still got 200.
+   - #51: Kandyan Garam Masala's meta description, JSON-LD and story are its own description; no flavour bars or invented specs (lone details column centred); Whole Cloves keeps both columns with its real story.
+   - #52: the console-created blog post renders with no "Drop …" text.
+   - #54: with orders and wishlist reads forced to 429, the page shows "—" / "Couldn't load" and "Try again" (no demo items); retry recovers. Wishlist card shows the real photo, rating and price.
+   - #55: Reorder of a 2 × 50 g Whole Cloves + Mace Blades (archived) order put 50 g × 2 at today's $6.75 in the basket and named Mace Blades as unavailable; order lines show 50 g and the charged USD prices.
+   - #56: the live query selects only id, rating, title, body, date and the reviewer's name; the dev DB has no approved reviews, so the "Amara W." output is covered by the unit test.
+   - Not live: #53 needs an empty catalogue; covered by the render regression test.
+9. CI: Performance smoke failed on both Wave 4 pushes (the local gate runs the vitest regression suite, not the browser phases). Three causes, fixed in the follow-up commit:
+   - phase 2 clicked the desktop "Shop" link at 390 px, where it now lives in the #48 menu panel → the check opens the menu first (test only);
+   - phase 3 required the empty slot to show "Missing photography" → now requires no authoring caption, the #52 contract (test only);
+   - phase 7 found **a real regression**: #51 replaced the curated two-paragraph stories of the hand-written spices with the one-sentence catalogue description → curated copy wins again, the description fills in for every uncurated product; regression test corrected.
+   All nine browser phases pass locally against the fixture build (`run.mjs --smoke`, then phases 1–9). CI result: see the PR.
+
+**#52 cover uploads, added to Wave 4 on owner approval** (same gate re-run after the change):
+
+1. Unit: 725/725 (18 new: cover upload/replace/remove/rollback/502, the 5 MB/type/field wrapper on a real multipart stream, public reads omit the storage id, delete discards the cover).
+2. Regression: 259/259 (4 new: journal/recipe mapping and every photo slot wired).
+3. Integration: 20/20 on a disposable PostgreSQL 18 with the new migration applied.
+4. e2e: 4/4. 5. typecheck and lint clean. 6. Builds all succeed. 7. Audit unchanged (no new dependencies).
+8. Live (dev DB, migration applied with the owner's standing approval; throwaway SUPERADMIN `audit+w5@example.com`, promoted with `promote-superadmin`):
+   - New post/recipe: cover block shows "Save first to add a cover photo." with Upload disabled.
+   - Saved post: Upload sends the file; the dev `.env` holds a dummy Cloudinary key, so storage refused it and the editor showed "The image service did not accept the upload…" (502; log has only the status code). **Real Cloudinary uploads therefore remain unverified live** — covered by unit tests; check once with production keys.
+   - With a cover set on the record (Cloudinary demo `sample.jpg`): admin preview with Remove/Replace; `/journal` featured card, article hero, `/search` result, `/recipes` card and recipe hero all show it; og:image and JSON-LD `image` set; no storage id in the HTML. Posts/recipes without one keep their curated photo or plain block.
+   - Remove asks for confirmation, clears the cover and returns the block to "Upload"; storage cleanup failure (dummy key) is logged without the id and does not block it. Deleting the test recipe tried to discard its cover the same way. Test post and recipe deleted.
 
 ## Wave 5 — Honesty, legal and business content (mostly owner decisions)
 

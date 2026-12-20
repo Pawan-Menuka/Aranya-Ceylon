@@ -5,16 +5,19 @@ import type { Market } from "@/lib/types";
 import { SpicePhoto } from "../primitives/SpicePhoto";
 import { CardCFinal } from "../cards/Cards";
 import {
-  ACCOUNT, ACCOUNT_SPICES, acFmt, acOrderTotal, orderMarketOf, wishlistSpices, toAccountOrder,
+  ACCOUNT, ACCOUNT_SPICES, acFmt, acIsOpen, acOrderTotal, acStatusLine, orderMarketOf, wishlistSpices, toAccountOrder,
   type AccountOrder,
 } from "@/lib/account-data";
 import { listOrders } from "@/lib/api/orders";
 import { patchMe, getAddresses, createAddress, deleteAddress, type SavedAddress } from "@/lib/api/auth";
 import { getWishlist, removeFromWishlist, type WishlistItem } from "@/lib/api/wishlist";
+import { getProduct } from "@/lib/api/products";
+import type { Product } from "@/lib/types";
 import { useMarket } from "../MarketContext";
 import { useCart } from "../CartContext";
 import { useAuth } from "../AuthContext";
 import { StatusPill, TrackingSummary, OrderDetailView } from "./AccountTracking";
+import { toSpice } from "@/lib/spice-data";
 
 // Account dashboard shell (ported from account.jsx AccountShell). Sidebar nav +
 // overview / orders / order detail / addresses / wishlist / profile. Reorder
@@ -72,6 +75,17 @@ function Sidebar({ view, setView, onSignOut, userName }: { view: View; setView: 
         Sign out
       </button>
     </aside>
+  );
+}
+
+// A failed read says so and offers a retry, instead of showing "0 orders" or
+// demo items as if they were the customer's own (audit #54).
+function LoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div role="alert" style={{ fontFamily: "var(--font-ui)", fontSize: 14, color: "var(--muted)", padding: "24px 0" }}>
+      We couldn&rsquo;t load your {what} just now.{" "}
+      <button onClick={onRetry} style={{ background: "none", border: 0, padding: 0, cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: 14, fontWeight: 700, color: "var(--brand)" }}>Try again</button>
+    </div>
   );
 }
 
@@ -168,7 +182,7 @@ function OrderRow({ order, market, onOpen, onReorder }: { order: AccountOrder; m
             <StatusPill status={order.status} size="sm" />
           </div>
           <div style={{ fontFamily: "var(--font-ui)", fontSize: 12.5, color: "var(--muted)", marginTop: 3 }}>
-            {order.placedLabel} · {n} {n === 1 ? "jar" : "jars"} · {order.status === "delivered" ? "Delivered " + order.deliveredLabel : "Arriving " + order.etaLabel}
+            {order.placedLabel} · {n} {n === 1 ? "jar" : "jars"} · {acStatusLine(order)}
           </div>
         </div>
         <div style={{ textAlign: "right", flex: "0 0 auto" }}>
@@ -177,7 +191,7 @@ function OrderRow({ order, market, onOpen, onReorder }: { order: AccountOrder; m
         <div style={{ display: "flex", gap: 8, flex: "0 0 auto" }}>
           <button onClick={() => onReorder(order)} style={{ background: "transparent", border: "1.5px solid var(--line)", color: "var(--ink)", borderRadius: 8, padding: "9px 14px", cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: 13, fontWeight: 700 }}>Reorder</button>
           <button onClick={() => onOpen(order)} className={market === "local" ? "btn btn-local" : "btn btn-intl"} style={{ width: "auto", padding: "9px 16px", fontSize: 13 }}>
-            {order.status === "delivered" ? "View order" : "Track"}
+            {acIsOpen(order.status) ? "Track" : "View order"}
           </button>
         </div>
       </div>
@@ -185,7 +199,7 @@ function OrderRow({ order, market, onOpen, onReorder }: { order: AccountOrder; m
   );
 }
 
-function OverviewView({ market, activeOrder, orders, wishlistCount, onOpen, onReorder, setView, firstName }: { market: Market; activeOrder?: AccountOrder; orders: AccountOrder[]; wishlistCount: number; onOpen: (o: AccountOrder) => void; onReorder: (o: AccountOrder) => void; setView: (v: View) => void; firstName: string }) {
+function OverviewView({ market, activeOrder, orders, wishlistCount, onOpen, onReorder, setView, firstName, ordersFailed, onRetryOrders }: { market: Market; activeOrder?: AccountOrder; orders: AccountOrder[]; wishlistCount: number | null; onOpen: (o: AccountOrder) => void; onReorder: (o: AccountOrder) => void; setView: (v: View) => void; firstName: string; ordersFailed: boolean; onRetryOrders: () => void }) {
   const delivered = orders.filter((o) => o.status === "delivered").length;
   return (
     <div>
@@ -193,24 +207,26 @@ function OverviewView({ market, activeOrder, orders, wishlistCount, onOpen, onRe
       <p style={{ fontFamily: "var(--font-ui)", fontSize: 14.5, color: "var(--muted)", margin: "0 0 26px" }}>Here&rsquo;s what&rsquo;s moving in your pantry today.</p>
       {activeOrder && <div style={{ marginBottom: 24 }}><TrackingSummary order={activeOrder} market={market} onView={() => onOpen(activeOrder)} /></div>}
       <div style={{ display: "flex", gap: 14, marginBottom: 30, flexWrap: "wrap" }}>
-        <StatTile value={orders.length} label="Total orders" sub={delivered + " delivered"} onClick={() => setView("orders")} />
-        <StatTile value={wishlistCount} label="Saved spices" sub="In your wishlist" onClick={() => setView("wishlist")} />
+        <StatTile value={ordersFailed ? "—" : orders.length} label="Total orders" sub={ordersFailed ? "Couldn\u2019t load" : delivered + " delivered"} onClick={() => setView("orders")} />
+        <StatTile value={wishlistCount ?? "—"} label="Saved spices" sub={wishlistCount === null ? "Couldn\u2019t load" : "In your wishlist"} onClick={() => setView("wishlist")} />
       </div>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 14 }}>
         <h2 className="disp" style={{ fontSize: 26, color: "var(--ink)", margin: 0, whiteSpace: "nowrap" }}>Recent orders</h2>
         <button onClick={() => setView("orders")} style={{ background: "none", border: 0, cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: 13, fontWeight: 700, color: "var(--brand)" }}>View all →</button>
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {orders.slice(0, 2).map((o) => <OrderRow key={o.id} order={o} market={market} onOpen={onOpen} onReorder={onReorder} />)}
+        {ordersFailed
+          ? <LoadError what="orders" onRetry={onRetryOrders} />
+          : orders.slice(0, 2).map((o) => <OrderRow key={o.id} order={o} market={market} onOpen={onOpen} onReorder={onReorder} />)}
       </div>
     </div>
   );
 }
 
-function OrdersView({ market, orders, onOpen, onReorder }: { market: Market; orders: AccountOrder[]; onOpen: (o: AccountOrder) => void; onReorder: (o: AccountOrder) => void }) {
+function OrdersView({ market, orders, onOpen, onReorder, ordersFailed, onRetryOrders }: { market: Market; orders: AccountOrder[]; onOpen: (o: AccountOrder) => void; onReorder: (o: AccountOrder) => void; ordersFailed: boolean; onRetryOrders: () => void }) {
   const [filter, setFilter] = React.useState("all");
   const tabs: [string, string][] = [["all", "All"], ["open", "In progress"], ["delivered", "Delivered"]];
-  const shown = orders.filter((o) => (filter === "all" ? true : filter === "delivered" ? o.status === "delivered" : o.status !== "delivered"));
+  const shown = orders.filter((o) => (filter === "all" ? true : filter === "delivered" ? o.status === "delivered" : acIsOpen(o.status)));
   return (
     <div>
       <h1 className="disp" style={{ fontSize: 36, color: "var(--brand)", margin: "0 0 18px", lineHeight: 1.05 }}>Your orders</h1>
@@ -218,7 +234,9 @@ function OrdersView({ market, orders, onOpen, onReorder }: { market: Market; ord
         {tabs.map(([k, l]) => <button key={k} className={filter === k ? "on" : ""} onClick={() => setFilter(k)}>{l}</button>)}
       </div>
       <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        {shown.length === 0 ? (
+        {ordersFailed ? (
+          <LoadError what="orders" onRetry={onRetryOrders} />
+        ) : shown.length === 0 ? (
           <div style={{ fontFamily: "var(--font-ui)", fontSize: 14, color: "var(--muted)", padding: "30px 0" }}>No orders in this view.</div>
         ) : (
           shown.map((o) => <OrderRow key={o.id} order={o} market={market} onOpen={onOpen} onReorder={onReorder} />)
@@ -419,7 +437,7 @@ function ProfileView({ market, userName, userEmail, userPhone, userNewsletterOpt
   );
 }
 
-function WishlistView({ market, items, loading, onRemove }: { market: Market; items: WishlistItem[] | null; loading: boolean; onRemove: (productId: string) => void }) {
+function WishlistView({ market, items, loading, demo, onRetry, onRemove }: { market: Market; items: WishlistItem[] | null; loading: boolean; demo: boolean; onRetry: () => void; onRemove: (productId: string) => void }) {
   const remove = async (productId: string) => {
     try {
       await removeFromWishlist(productId);
@@ -427,8 +445,8 @@ function WishlistView({ market, items, loading, onRemove }: { market: Market; it
     } catch { /* ignore */ }
   };
 
-  // Fallback to demo data if backend unavailable
-  const demoItems = wishlistSpices(ACCOUNT.wishlistKeys);
+  // Demo items only in demo mode; a failed read offers a retry (audit #54).
+  const demoItems = demo ? wishlistSpices(ACCOUNT.wishlistKeys) : [];
 
   return (
     <div>
@@ -442,7 +460,8 @@ function WishlistView({ market, items, loading, onRemove }: { market: Market; it
         ) : (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 22 }}>
             {items.map((wi) => {
-              const spice = { name: wi.product.name, latin: wi.product.latin || "", origin: "Sri Lanka", color: wi.product.color || "#6b5d4b", base: wi.product.color || "#6b5d4b", deep: wi.product.color || "#6b5d4b", surface: "#FDFAF5", rating: 4.8, reviews: 0, badge: "In Stock", usd: "$" + (Number(wi.product.variants?.[0]?.price) || 0).toFixed(2), lkr: "Rs " + (Number(wi.product.variants?.[0]?.price) || 0).toLocaleString("en-US"), weights: ["50g", "100g", "250g"], slug: wi.product.slug };
+              // The catalogue's own adapter: real rating, photo and per-currency price (audit #54).
+              const spice = toSpice({ ...wi.product, variants: wi.product.variants ?? [] });
               return (
                 <div key={wi.id} style={{ position: "relative" }}>
                   <CardCFinal spice={spice} market={market} />
@@ -452,10 +471,12 @@ function WishlistView({ market, items, loading, onRemove }: { market: Market; it
             })}
           </div>
         )
-      ) : (
+      ) : demo ? (
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))", gap: 22 }}>
           {demoItems.map((s) => <CardCFinal key={s.name} spice={s} market={market} />)}
         </div>
+      ) : (
+        <LoadError what="wishlist" onRetry={onRetry} />
       )}
     </div>
   );
@@ -470,16 +491,20 @@ export function AccountDashboard() {
   // Authenticated users start with an empty list; demo users get demo orders.
   const [orders, setOrders] = React.useState<AccountOrder[]>(demo ? ACCOUNT.orders : []);
   const [ordersLoading, setOrdersLoading] = React.useState(!demo);
+  const [ordersFailed, setOrdersFailed] = React.useState(false);
 
-  React.useEffect(() => {
+  const loadOrders = React.useCallback(() => {
     if (demo) return; // demo mode — keep demo orders
+    setOrdersLoading(true);
+    setOrdersFailed(false);
     listOrders()
       .then(({ orders: apiOrders }) => {
         setOrders(apiOrders?.length ? apiOrders.map(toAccountOrder) : []);
       })
-      .catch(() => { /* empty list on error */ })
+      .catch(() => setOrdersFailed(true))
       .finally(() => setOrdersLoading(false));
   }, [demo]);
+  React.useEffect(() => { loadOrders(); }, [loadOrders]);
 
   // Lifted here (not just inside WishlistView) so the overview's "Saved
   // spices" stat tile shows the SAME real count instead of the fabricated
@@ -487,21 +512,53 @@ export function AccountDashboard() {
   const [wishlist, setWishlist] = React.useState<WishlistItem[] | null>(null);
   const [wishlistLoading, setWishlistLoading] = React.useState(!demo);
 
-  React.useEffect(() => {
+  const loadWishlist = React.useCallback(() => {
     if (demo) { setWishlistLoading(false); return; }
+    setWishlistLoading(true);
     getWishlist()
       .then(({ items }) => setWishlist(items))
       .catch(() => setWishlist(null))
       .finally(() => setWishlistLoading(false));
   }, [demo]);
+  React.useEffect(() => { loadWishlist(); }, [loadWishlist]);
 
-  const wishlistCount = demo ? ACCOUNT.wishlistKeys.length : (wishlist?.length ?? 0);
+  // null = the read failed: the tile shows "—", never an invented count.
+  const wishlistCount = demo ? ACCOUNT.wishlistKeys.length : wishlist === null ? (wishlistLoading ? 0 : null) : wishlist.length;
 
-  const baseActive = orders.find((o) => o.status !== "delivered") || orders[0];
+  // Only an order still on its way is an "active shipment" (audit #49).
+  const baseActive = orders.find((o) => acIsOpen(o.status));
   const activeOrder = orders.find((o) => o.id === (baseActive?.id ?? ""));
 
   const open = (o: AccountOrder) => { setOpenOrder(o.id); setView("detail"); window.scrollTo({ top: 0, behavior: "smooth" }); };
-  const reorder = (o: AccountOrder) => {
+  // Reorder of a live order re-reads each product from the API, so the basket
+  // gets today's variant and price in the current store. A line no longer sold
+  // here is named, not silently dropped or priced by a guessed rate (audit #55).
+  const [reorderNote, setReorderNote] = React.useState<string | null>(null);
+  const reorder = async (o: AccountOrder) => {
+    setReorderNote(null);
+    if (!demo && o.items.some((it) => it.backendIds)) {
+      const want = market === "local" ? "LKR" : "USD";
+      const slugs = Array.from(new Set(o.items.map((it) => it.slug).filter((s): s is string => !!s)));
+      const products = new Map<string, Product | null>();
+      await Promise.all(slugs.map(async (slug) => {
+        try { products.set(slug, (await getProduct(slug, false)).product); } catch { products.set(slug, null); }
+      }));
+      const missing: string[] = [];
+      let added = 0;
+      for (const it of o.items) {
+        const product = it.slug ? products.get(it.slug) : null;
+        const variants = (product?.variants ?? []).filter((v) => v.currency === want && v.stock > 0);
+        const variant = variants.find((v) => v.id === it.backendIds?.variantId) ?? variants.find((v) => `${v.weight}g` === it.weight);
+        if (!product || !variant) { missing.push(it.name); continue; }
+        cart.add(toSpice(product), `${variant.weight}g`, it.form, it.qty, { productId: product.id, variantId: variant.id });
+        added += 1;
+      }
+      if (missing.length) {
+        setReorderNote((added ? "Some items weren\u2019t added" : "Nothing was added") + " \u2014 not available in this store right now: " + missing.join(", ") + ".");
+      }
+      if (added) cart.openCart();
+      return;
+    }
     o.items.forEach((it) => {
       const staticBase = ACCOUNT_SPICES[it.key];
       const spice = {
@@ -536,21 +593,26 @@ export function AccountDashboard() {
     <div data-screen-label="Account" style={{ paddingTop: 96, background: "var(--bg)", minHeight: "100vh" }}>
       <div style={{ maxWidth: 1180, margin: "0 auto", padding: "34px 40px 90px" }}>
         <div className="ac-shell" style={{ display: "flex", gap: 40, alignItems: "flex-start" }}>
-          <Sidebar view={view} setView={(v) => { setView(v); setOpenOrder(null); }} onSignOut={signOut} userName={userName} />
+          <Sidebar view={view} setView={(v) => { setView(v); setOpenOrder(null); setReorderNote(null); }} onSignOut={signOut} userName={userName} />
           <main style={{ flex: 1, minWidth: 0 }}>
+            {reorderNote && (
+              <div role="status" style={{ marginBottom: 22, padding: "11px 14px", borderRadius: 9, background: "rgba(186,117,23,.1)", border: "1px solid rgba(186,117,23,.35)", color: "var(--accent)", fontFamily: "var(--font-ui)", fontSize: 12.5, fontWeight: 600, lineHeight: 1.5 }}>
+                {reorderNote}
+              </div>
+            )}
             {view === "overview" && (
               ordersLoading
                 ? <OrderRowsSkeleton count={2} />
-                : <OverviewView market={market} activeOrder={activeOrder} orders={orders} wishlistCount={wishlistCount} onOpen={open} onReorder={reorder} setView={setView} firstName={firstName} />
+                : <OverviewView market={market} activeOrder={activeOrder} orders={orders} wishlistCount={wishlistCount} onOpen={open} onReorder={reorder} setView={setView} firstName={firstName} ordersFailed={ordersFailed} onRetryOrders={loadOrders} />
             )}
             {view === "orders" && (
               ordersLoading
                 ? <OrderRowsSkeleton count={4} />
-                : <OrdersView market={market} orders={orders} onOpen={open} onReorder={reorder} />
+                : <OrdersView market={market} orders={orders} onOpen={open} onReorder={reorder} ordersFailed={ordersFailed} onRetryOrders={loadOrders} />
             )}
             {view === "detail" && detailOrder && <OrderDetailView order={detailOrder} market={market} address={addr} onBack={() => { setView("orders"); setOpenOrder(null); }} onReorder={reorder} />}
             {view === "addresses" && <AddressesView />}
-            {view === "wishlist" && <WishlistView market={market} items={wishlist} loading={wishlistLoading} onRemove={(productId) => setWishlist((prev) => prev ? prev.filter((i) => i.productId !== productId) : prev)} />}
+            {view === "wishlist" && <WishlistView market={market} items={wishlist} loading={wishlistLoading} demo={demo} onRetry={loadWishlist} onRemove={(productId) => setWishlist((prev) => prev ? prev.filter((i) => i.productId !== productId) : prev)} />}
             {view === "profile" && <ProfileView market={market} userName={userName} userEmail={user?.email || ACCOUNT.user.email} userPhone={user?.phone ?? ""} userNewsletterOptIn={user?.newsletterOptIn ?? true} />}
           </main>
         </div>

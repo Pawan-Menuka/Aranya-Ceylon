@@ -1,7 +1,7 @@
 import * as React from "react";
 
 // ---- Small stroke icon set (ported from shared.jsx) ----
-type IconName = "search" | "user" | "bag" | "heart" | "chevron" | "eye" | "globe";
+type IconName = "search" | "user" | "bag" | "heart" | "chevron" | "eye" | "globe" | "menu" | "close";
 
 export function Icon({
   name,
@@ -22,6 +22,8 @@ export function Icon({
     chevron: <path d="M6 9l6 6 6-6" />,
     eye: (<><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7z" /><circle cx="12" cy="12" r="3" /></>),
     globe: (<><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.5 2.6 2.5 15.4 0 18M12 3c-2.5 2.6-2.5 15.4 0 18" /></>),
+    menu: <path d="M4 7h16M4 12h16M4 17h16" />,
+    close: <path d="M6 6l12 12M18 6L6 18" />,
   };
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke={stroke} strokeWidth={w} strokeLinecap="round" strokeLinejoin="round">

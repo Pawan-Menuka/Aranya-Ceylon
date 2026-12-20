@@ -21,6 +21,8 @@ export interface Post {
   readTime: string;
   accent: string;
   slot: string;
+  // Uploaded cover photo; when absent the curated slot photo (if any) shows.
+  image?: string;
   featured: boolean;
   body?: PostBlock[];
 }
@@ -95,6 +97,7 @@ export function toPost(b: Blog): Post {
     accent: ACCENTS[hashIndex(b.slug, ACCENTS.length)],
     // Reuse the curated cover slot when a live post replaces its demo article.
     slot: CURATED_SLOTS[b.slug] ?? "post-" + b.slug,
+    ...(b.imageUrl ? { image: b.imageUrl } : {}),
     featured: false,
     // Real article body from content; falls back to canned prose only when empty.
     ...(body.length ? { body } : {}),

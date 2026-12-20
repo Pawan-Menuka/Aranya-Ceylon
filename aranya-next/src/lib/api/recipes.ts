@@ -24,6 +24,7 @@ interface ApiRecipe {
   ingredients: IngredientGroup[];
   method: string[];
   tips: string[];
+  imageUrl?: string | null;
   status: string;
   createdAt: string;
   updatedAt: string;
@@ -37,6 +38,7 @@ function toRecipe(r: ApiRecipe): Recipe {
     course: r.course,
     accent: r.accent,
     slot: r.slot,
+    ...(r.imageUrl ? { image: r.imageUrl } : {}),
     featured: r.featured,
     time: { prep: r.prepMins, cook: r.cookMins },
     serves: r.serves,

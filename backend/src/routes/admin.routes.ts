@@ -12,6 +12,8 @@ import * as couponAdmin from '../controllers/admin/coupon.admin.controller.js';
 import * as reviewAdmin from '../controllers/admin/review.admin.controller.js';
 import * as userAdmin from '../controllers/admin/user.admin.controller.js';
 import * as productImageAdmin from '../controllers/admin/product-image.admin.controller.js';
+import * as contentImageAdmin from '../controllers/admin/content-image.admin.controller.js';
+import { singleImage, validateImageContent } from '../middleware/upload.js';
 import * as analyticsAdmin from '../controllers/admin/analytics.admin.controller.js';
 import * as productController from '../controllers/product.controller.js';
 
@@ -36,6 +38,9 @@ router.get('/blogs/:id', asyncHandler(blogAdmin.getBlog));
 router.post('/blogs', asyncHandler(blogAdmin.createBlog));
 router.patch('/blogs/:id', asyncHandler(blogAdmin.updateBlog));
 router.delete('/blogs/:id', asyncHandler(blogAdmin.deleteBlog));
+// Cover photo (audit #52): JPEG/PNG/WebP up to 5MB, checked by magic bytes.
+router.post('/blogs/:id/image', singleImage('image'), validateImageContent, asyncHandler(contentImageAdmin.uploadBlogImage));
+router.delete('/blogs/:id/image', asyncHandler(contentImageAdmin.removeBlogImage));
 
 // --- Recipes ---
 router.get('/recipes', asyncHandler(recipeAdmin.listRecipes));
@@ -43,6 +48,8 @@ router.get('/recipes/:id', asyncHandler(recipeAdmin.getRecipe));
 router.post('/recipes', asyncHandler(recipeAdmin.createRecipe));
 router.patch('/recipes/:id', asyncHandler(recipeAdmin.updateRecipe));
 router.delete('/recipes/:id', asyncHandler(recipeAdmin.deleteRecipe));
+router.post('/recipes/:id/image', singleImage('image'), validateImageContent, asyncHandler(contentImageAdmin.uploadRecipeImage));
+router.delete('/recipes/:id/image', asyncHandler(contentImageAdmin.removeRecipeImage));
 
 // --- Gifts ---
 router.get('/gifts', asyncHandler(giftAdmin.listGifts));

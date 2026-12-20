@@ -1,6 +1,9 @@
 import type { Request, Response } from 'express';
 import { createReviewSchema, listReviewsQuerySchema } from '@aranya/shared';
 import { prisma } from '../lib/prisma.js';
+import { reviewerLabel } from '../lib/reviewer.js';
+
+export { reviewerLabel };
 
 // Customer-facing review endpoints (final audit #42). Moderation is in
 // controllers/admin/review.admin.controller.ts.
@@ -8,14 +11,6 @@ import { prisma } from '../lib/prisma.js';
 // Orders that prove a real purchase: paid, and not cancelled or refunded.
 const PURCHASED_STATUSES = ['PAID', 'PROCESSING', 'SHIPPED', 'DELIVERED'] as const;
 
-/** "Amara Wijesinghe" -> "Amara W." — a reviewer's full name is never exposed. */
-export function reviewerLabel(name: string): string {
-    const parts = name.trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return 'Customer';
-    const [first, ...rest] = parts;
-    const last = rest.at(-1);
-    return last ? `${first} ${last[0]!.toUpperCase()}.` : first!;
-}
 
 // --- Submit a review (signed in; must have bought the product) ---
 export async function createReview(req: Request, res: Response) {

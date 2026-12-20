@@ -309,3 +309,16 @@ select.sp-input, select.wh-input {
 @keyframes skeletonPulse{0%,100%{opacity:.5}50%{opacity:1}}
 .skeleton-pulse{animation:skeletonPulse 1.4s ease-in-out infinite;}
 @media (prefers-reduced-motion: reduce){.skeleton-pulse{animation:none; opacity:.75;}}
+
+/* ---- Navbar on phones (audit #48): desktop links and search move into the menu panel ---- */
+@media (max-width: 860px) {
+  .nb-links, .nb-search { display: none !important; }
+  .nb-menu { display: grid !important; }
+  .nb-inner { gap: 12px !important; padding: 0 16px !important; }
+  .nb-strip { justify-content: flex-end !important; padding: 0 16px !important; }
+  .nb-actions { gap: 12px !important; }
+  .nb-tag { display: none !important; }
+}
+@media (max-width: 380px) {
+  .nb-word { font-size: 22px !important; }
+}

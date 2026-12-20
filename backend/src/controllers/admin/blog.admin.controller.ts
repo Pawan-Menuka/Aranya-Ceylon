@@ -4,6 +4,7 @@ import type { Request, Response } from 'express';
 import { prisma } from '../../lib/prisma.js';
 import { auditPublicMutation } from '../../lib/audit-public-mutation.js';
 import { publicMutation } from '../../lib/public-mutation.js';
+import { removeFromStorage } from './content-image.admin.controller.js';
 import { z } from 'zod';
 
 const blogFields = z.object({
@@ -153,6 +154,8 @@ export async function deleteBlog(req: Request, res: Response) {
     if (!blog) return res.status(404).json({ error: 'Blog not found' });
 
     await publicMutation(tx => tx.blog.delete({ where: { id } }), () => ['/', '/journal', '/search', `/journal/${blog.slug}`]);
+    // The row is gone; drop its cover file too (a failed cleanup is only logged).
+    await removeFromStorage(blog.imagePublicId);
 
     await auditPublicMutation({
         req, event: 'BLOG_DELETE',

@@ -21,7 +21,8 @@ import recipeRoutes from './routes/recipe.routes.js';
 import giftRoutes from './routes/gift.routes.js';
 import webhookRoutes from './routes/webhook.routes.js';
 import { resolveMarket } from './middleware/market.js';
-import { globalLimiter } from './middleware/rateLimit.js';
+import { globalLimiter, storefrontReadLimiter } from './middleware/rateLimit.js';
+import { storefrontReadFromEnv } from './middleware/storefrontRead.js';
 import { requestTimeout } from './middleware/timeout.js';
 import { publicReadPolicy } from './middleware/publicReadPolicy.js';
 import { browserCors } from './middleware/browserCors.js';
@@ -54,6 +55,7 @@ const app = express();
 const PORT = process.env.PORT ?? 4000;
 // Validate the strict BFF rollout before opening the listener or connecting to the database.
 const bffClientIdentity = bffClientIdentityFromEnv(process.env);
+const storefrontRead = storefrontReadFromEnv(process.env);
 // Browsers reach this API only through the storefront's BFF, which strips
 // forwarded-IP headers. Unless that BFF signs the visitor's address (and this
 // API requires it), every shopper arrives from the storefront server's own IP
@@ -122,6 +124,8 @@ app.use(requestTimeout(30_000));
 
 // Global IP rate limit on all browser-facing routes below. Mounted AFTER the
 // webhook routes (above) so payment-gateway retries are never throttled.
+if (storefrontRead) app.use(storefrontRead);
+app.use(storefrontReadLimiter);
 app.use(globalLimiter);
 
 // --- Routes ---

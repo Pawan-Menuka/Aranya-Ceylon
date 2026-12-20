@@ -4,7 +4,7 @@ import * as React from "react";
 import type { Market } from "@/lib/types";
 import { SpicePhoto } from "../primitives/SpicePhoto";
 import {
-  acStatusMeta, acBuildTimeline, acFmt, acOrderSubtotal, acOrderTotal, orderMarketOf,
+  acStatusMeta, acBuildTimeline, acFmt, acIsOpen, acOrderSubtotal, acOrderTotal, acStatusLine, orderMarketOf,
   type AccountOrder, type AccountAddress, type OrderLineItem,
 } from "@/lib/account-data";
 
@@ -64,7 +64,7 @@ export function TrackingSummary({ order, market, onView }: { order: AccountOrder
   const lastDone = tl.reduce((acc, s, i) => (s.state === "done" ? i : acc), -1);
   const progIdx = curIdx === -1 ? lastDone : curIdx;
   const pct = (progIdx / (tl.length - 1)) * 100;
-  const headline = order.status === "delivered" ? "Delivered " + (order.deliveredLabel || "") : order.status === "out_for_delivery" ? "Arriving today" : order.status === "processing" ? "Being prepared" : "Arriving " + (order.etaLabel || "soon");
+  const headline = acStatusLine(order);
   return (
     <div style={{ background: "var(--brand)", color: "#FDFAF5", borderRadius: 14, overflow: "hidden", position: "relative" }}>
       <div style={{ position: "absolute", inset: 0, background: "radial-gradient(120% 120% at 100% 0%, rgba(29,158,117,.45), transparent 55%)", pointerEvents: "none" }} />
@@ -195,6 +195,7 @@ export function OrderDetailView({ order, market, address, onBack, onReorder }: {
   const total = acOrderTotal(order, om);
   const ship = total - sub;
   const delivered = order.status === "delivered";
+  const open = acIsOpen(order.status);
   return (
     <div>
       <button onClick={onBack} style={{ display: "inline-flex", alignItems: "center", gap: 7, background: "none", border: 0, cursor: "pointer", fontFamily: "var(--font-ui)", fontSize: 13, fontWeight: 700, color: "var(--muted)", padding: 0, marginBottom: 20 }}>
@@ -216,10 +217,10 @@ export function OrderDetailView({ order, market, address, onBack, onReorder }: {
       <div className="ac-detail-cols" style={{ marginTop: 26 }}>
         <div style={{ background: "#FFFDF9", border: "1px solid var(--line)", borderRadius: 14, padding: "26px 28px" }}>
           <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 14, marginBottom: 22, flexWrap: "wrap" }}>
-            <h2 className="disp" style={{ fontSize: 25, color: "var(--ink)", margin: 0, whiteSpace: "nowrap" }}>{delivered ? "Delivery history" : "Live tracking"}</h2>
-            <CopyTracking value={order.tracking} carrier={order.carrier} />
+            <h2 className="disp" style={{ fontSize: 25, color: "var(--ink)", margin: 0, whiteSpace: "nowrap" }}>{delivered ? "Delivery history" : open ? "Live tracking" : "Order history"}</h2>
+            {order.tracking && <CopyTracking value={order.tracking} carrier={order.carrier} />}
           </div>
-          {!delivered && (
+          {open && order.etaLabel && (
             <div style={{ display: "flex", alignItems: "center", gap: 12, background: "rgba(15,110,86,.06)", border: "1px solid rgba(15,110,86,.16)", borderRadius: 10, padding: "13px 16px", marginBottom: 24 }}>
               <span style={{ width: 38, height: 38, borderRadius: 999, background: "var(--brand)", display: "grid", placeItems: "center", flex: "0 0 auto" }}>
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="3" width="15" height="13" rx="1.5" /><path d="M16 8h4l3 3v5h-7z" /><circle cx="5.5" cy="18.5" r="2" /><circle cx="18.5" cy="18.5" r="2" /></svg>

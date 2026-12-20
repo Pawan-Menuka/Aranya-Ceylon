@@ -13,6 +13,8 @@ export async function listRecipes(req: Request, res: Response) {
         },
         orderBy: [{ featured: 'desc' }, { createdAt: 'asc' }],
         take: 100,
+        // The Cloudinary id only matters to the console that replaces the cover.
+        omit: { imagePublicId: true },
     });
 
     return res.json({ recipes });
@@ -23,6 +25,7 @@ export async function getRecipeBySlug(req: Request, res: Response) {
 
     const recipe = await prisma.recipe.findFirst({
         where: { slug, status: 'PUBLISHED' },
+        omit: { imagePublicId: true },
     });
 
     if (!recipe) return res.status(404).json({ error: 'Recipe not found.' });

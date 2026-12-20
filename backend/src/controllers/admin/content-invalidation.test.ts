@@ -3,11 +3,12 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => {
     const resource = () => ({ findUnique: vi.fn(), create: vi.fn(), update: vi.fn(), delete: vi.fn() });
-    return { blog: resource(), recipe: resource(), revalidate: vi.fn(), audit: vi.fn() };
+    return { blog: resource(), recipe: resource(), revalidate: vi.fn(), audit: vi.fn(), deleteImage: vi.fn() };
 });
 vi.mock('../../lib/prisma.js', () => ({ prisma: { blog: mocks.blog, recipe: mocks.recipe } }));
 vi.mock('../../lib/revalidate.js', () => ({ revalidateFrontend: mocks.revalidate }));
 vi.mock('../../services/audit.service.js', () => ({ writeAuditLog: mocks.audit }));
+vi.mock('../../services/cloudinary.service.js', () => ({ uploadImage: vi.fn(), deleteImage: mocks.deleteImage }));
 import { createBlog, deleteBlog, updateBlog } from './blog.admin.controller.js';
 import { createRecipe, deleteRecipe, updateRecipe } from './recipe.admin.controller.js';
 
@@ -69,4 +70,19 @@ it.each(cases.flatMap(entry => ['create', 'update', 'delete'].map(operation => (
     await expect(work).rejects.toBe(failure);
     expect(mocks.revalidate).toHaveBeenCalledTimes(1);
     expect(mocks.revalidate).toHaveBeenCalledWith(expect.arrayContaining([entry.path, ...entry.extra, `${entry.path}/${entry.operation === 'delete' ? 'old-slug' : 'new-slug'}`]));
+});
+
+it.each(cases)('$name deletion also discards its cover file, and a failed cleanup does not block it (audit #52)', async entry => {
+    await entry.remove(req({}), response());
+    expect(mocks.deleteImage).not.toHaveBeenCalled(); // no cover, nothing to discard
+
+    entry.store.findUnique.mockResolvedValue({ id: 'record-1', slug: 'old-slug', imagePublicId: 'aranya-ceylon/cover' });
+    mocks.deleteImage.mockRejectedValueOnce(new Error('storage down'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const res = response();
+    await entry.remove(req({}), res);
+    expect(mocks.deleteImage).toHaveBeenCalledWith('aranya-ceylon/cover');
+    expect(entry.store.delete).toHaveBeenCalledTimes(2);
+    expect(res.status).not.toHaveBeenCalled();
+    warn.mockRestore();
 });

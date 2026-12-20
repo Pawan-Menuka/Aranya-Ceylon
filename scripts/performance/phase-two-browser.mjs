@@ -104,7 +104,11 @@ try{
     await seek(page,0.65);await page.waitForTimeout(200);
     await page.evaluate(()=>window.scrollBy(0,-12));await page.waitForTimeout(600);
     const active=(await stats(page)).active;if(!active)throw new Error('No pending frame work to cancel');
-    await page.getByRole('link',{name:'Shop',exact:true}).first().click();await page.waitForURL('**/products');
+    // Below 860px the nav links live in the menu panel (audit #48); this check runs at 390px.
+    const menu=page.getByRole('button',{name:'Open menu'});
+    if(await menu.isVisible()){await menu.click();await page.locator('#nb-panel').getByRole('link',{name:'Shop',exact:true}).click();}
+    else await page.getByRole('link',{name:'Shop',exact:true}).first().click();
+    await page.waitForURL('**/products');
     await page.getByRole('heading',{name:/Every spice/}).waitFor({timeout:15000});
     const count=requests.length;await page.waitForTimeout(1800);
     if(requests.length!==count||await page.locator('[data-hero-frames]').count())throw new Error('Unmount started more frame requests');

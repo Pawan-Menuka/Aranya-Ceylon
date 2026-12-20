@@ -140,6 +140,7 @@ export interface AdminBlogPost {
   content?: string;
   seoTitle?: string;
   seoDesc?: string;
+  imageUrl?: string | null;
 }
 
 export interface AdminBlogInput {
@@ -195,6 +196,7 @@ export interface AdminRecipe {
   ingredients?: Array<{ group?: string; items: string[] }>;
   method?: string[];
   tips?: string[];
+  imageUrl?: string | null;
 }
 
 export interface AdminRecipeInput {
@@ -357,4 +359,35 @@ export async function uploadProductImage(
     if (!res.ok) throw new Error(`Image upload failed (${res.status})`);
     return res.json();
   });
+}
+
+
+// ---- cover photos for journal posts and recipes (audit #52) ----
+// One image per record; uploading again replaces it. The record must be saved
+// first, since the upload is addressed to its id.
+export type CoverKind = "blogs" | "recipes";
+
+export async function uploadCoverImage(kind: CoverKind, id: string, file: File): Promise<{ imageUrl: string }> {
+  const formData = new FormData();
+  formData.append("image", file);
+  const token = getAccessToken();
+  return withRequestDeadline(120000, undefined, async (signal) => {
+    const res = await fetch(`/api/admin/${kind}/${encodeURIComponent(id)}/image`, {
+      method: "POST",
+      signal,
+      body: formData,
+      credentials: "include",
+      headers: token ? { authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!res.ok) {
+      // The backend names what was wrong with the file (type, size); surface it.
+      const detail = await res.json().then((body: { error?: unknown }) => typeof body.error === "string" ? body.error : null, () => null);
+      throw new Error(detail ?? `Image upload failed (${res.status})`);
+    }
+    return res.json();
+  });
+}
+
+export function removeCoverImage(kind: CoverKind, id: string): Promise<{ imageUrl: null }> {
+  return apiFetch(`/admin/${kind}/${encodeURIComponent(id)}/image`, { method: "DELETE", auth: true });
 }
