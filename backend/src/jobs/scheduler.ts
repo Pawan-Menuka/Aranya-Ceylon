@@ -192,12 +192,14 @@ export async function runAbandonedCartRecovery(): Promise<number> {
     const carts = await prisma.cart.findMany({
         where: {
             userId: { not: null },
+            // Marketing mail: only users who opted in (audit #61).
+            user: { newsletterOptIn: true },
             updatedAt: { lt: cutoff },
             abandonedEmailSentAt: null,
             items: { some: {} },
         },
         include: {
-            user: { select: { email: true } },
+            user: { select: { id: true, email: true } },
             items: { include: { product: { select: { name: true } } } },
         },
     });
@@ -208,6 +210,7 @@ export async function runAbandonedCartRecovery(): Promise<number> {
         try {
             await sendAbandonedCartEmail({
                 to: cart.user.email,
+                userId: cart.user.id,
                 items: cart.items.map((item) => ({ name: item.product.name, quantity: item.quantity })),
             });
         } catch (err) {

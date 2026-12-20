@@ -3,7 +3,7 @@ import type { Market, Spice } from "@/lib/types";
 import { HomeHero, MarketStrip } from "./HomeHero";
 import { SpiceTicker, FeaturedForest, CategoryAccordion } from "./Sections";
 import { StoryBand, Bestsellers } from "./StorySections";
-import { Heritage, Newsletter } from "./Heritage";
+import { Heritage } from "./Heritage";
 
 // Homepage content. The storefront layout owns the persistent navbar/footer;
 // CommerceProvider is mounted once in the root layout.
@@ -28,7 +28,9 @@ export function HomePage({
       <StoryBand />
       <Bestsellers spices={bestsellers} />
       <Heritage />
-      <Newsletter />
+      {/* Newsletter signup hidden until an email-list service is chosen: it saved
+          and sent nothing while saying "check your inbox" (audit #6). The
+          component stays in Heritage.tsx, ready to wire up. */}
     </>
   );
 }

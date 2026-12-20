@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 export default function CookiesPage() {
   return (
     <SiteChrome hero>
-      <LegalClient active="Cookies" title={<>Cookie<br />Policy.</>} updated="June 2026"
+      <LegalClient active="Cookies" title={<>Cookie<br />Policy.</>} updated="December 2026"
         lead="The cookies and similar technologies we use on our store, why we use them, and how you can control them."
         sections={COOKIES_SECTIONS} />
     </SiteChrome>

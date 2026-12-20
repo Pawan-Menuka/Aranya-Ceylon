@@ -357,7 +357,7 @@ function OrderDrawer({ order, onClose, onStatus, onRefund }: {
               ) : (
                 <div style={{ fontWeight: 600, fontSize: 13.5 }}>{o.city}, {o.country}</div>
               )}
-              <div style={{ fontSize: 12.5, color: "var(--ad-muted)" }}>{o.market === "intl" ? "International · tracked & insured" : "Sri Lanka · island courier"}</div>
+              <div style={{ fontSize: 12.5, color: "var(--ad-muted)" }}>{o.market === "intl" ? "International · courier" : "Sri Lanka · island courier"}</div>
             </InfoBlock>
             {o.gift && (
               <div style={{ gridColumn: "1 / -1" }}>

@@ -6,6 +6,7 @@ import { prisma } from '../lib/prisma.js';
 import { enqueueOutbox, outboxEnabled } from '../lib/outbox.js';
 import { writeAuditLog } from './audit.service.js';
 import { z } from 'zod';
+import { unsubscribeUrl } from './unsubscribe.service.js';
 
 // Placeholder fallback so the module imports without a key (mirrors
 // stripe.service). Real sends only happen with a real RESEND_API_KEY; callers
@@ -42,7 +43,8 @@ export async function enqueueEmail(tx: Prisma.TransactionClient, key: string, re
 }
 export async function deliverQueuedEmail(payload: unknown, idempotencyKey: string): Promise<string> {
     const parsed = z.object({ mail: z.object({ from: z.string().min(1), to: z.union([z.string().min(1), z.array(z.string().min(1)).min(1)]),
-        subject: z.string().min(1), html: z.string().min(1), replyTo: z.string().optional() }).strict() }).passthrough().safeParse(payload);
+        subject: z.string().min(1), html: z.string().min(1), replyTo: z.string().optional(),
+        headers: z.record(z.string(), z.string()).optional() }).strict() }).passthrough().safeParse(payload);
     if (!parsed.success) throw new Error('OUTBOX_INVALID_PAYLOAD');
     const key = process.env.RESEND_API_KEY;
     if (!key) throw new Error('EMAIL_NOT_CONFIGURED');
@@ -145,18 +147,23 @@ export async function sendOrderConfirmation(params: {
 // Sent by the hourly cron job (scheduler.ts) to a signed-in user whose cart
 // has sat untouched for a few hours. Guest carts are never a target here —
 // no email is captured before checkout, so there's nowhere to send this.
+// Marketing mail: only for opted-in users, with a one-click unsubscribe link
+// in the body and the List-Unsubscribe header (audit #61).
 export async function sendAbandonedCartEmail(params: {
     to: string;
+    userId: string;
     items: { name: string; quantity: number }[];
 }) {
-    const { to, items } = params;
+    const { to, userId, items } = params;
     const frontend = (process.env.FRONTEND_URL ?? 'http://localhost:3000').split(',')[0]!.trim();
     const cartUrl = `${frontend}/products?cart=1`;
+    const unsubscribe = unsubscribeUrl(userId);
 
     await sendMail({
         from: FROM,
         to,
         subject: 'You left something in your cart',
+        headers: { 'List-Unsubscribe': `<${unsubscribe}>` },
         html: `
             <h2>Still thinking it over?</h2>
             <p>Your cart is waiting with:</p>
@@ -164,6 +171,8 @@ export async function sendAbandonedCartEmail(params: {
                 ${items.map((i) => `<li>${escapeHtml(i.name)} × ${i.quantity}</li>`).join('')}
             </ul>
             <p><a href="${cartUrl}">Finish your order</a></p>
+            <p style="font-size:12px;color:#777">You get these reminders because you chose to hear from Aranya Ceylon.
+            <a href="${escapeHtml(unsubscribe)}">Unsubscribe</a></p>
         `,
     }, 'ABANDONED_CART');
 }

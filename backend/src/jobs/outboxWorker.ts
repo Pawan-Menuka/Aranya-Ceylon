@@ -87,7 +87,8 @@ export async function processOutboxMessage(row: OutboxMessage): Promise<void> {
         if (row.kind === 'EMAIL') {
             if (payload.guard) {
                 const guard = payload.guard;
-                const cart = await prisma.$transaction(tx => tx.cart.findFirst({ where: { id: guard.cartId, updatedAt: new Date(guard.updatedAt), items: { some: {} } }, select: { id: true } }), { timeout: 5_000, maxWait: 2_000 });
+                // Re-checked at send time: the cart changed, or the user opted out of marketing mail (audit #61).
+                const cart = await prisma.$transaction(tx => tx.cart.findFirst({ where: { id: guard.cartId, updatedAt: new Date(guard.updatedAt), items: { some: {} }, user: { newsletterOptIn: true } }, select: { id: true } }), { timeout: 5_000, maxWait: 2_000 });
                 if (!cart) { await finish(row, { status: 'DEAD', lastErrorCode: 'CART_EPISODE_CHANGED' }); return; }
             }
             receipt = await deliverQueuedEmail(payload, `outbox/${row.id}`);

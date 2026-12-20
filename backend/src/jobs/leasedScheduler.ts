@@ -110,7 +110,8 @@ export async function runBoundedAbandonedCarts(lease?: JobLeaseHandle): Promise<
     const cutoff = new Date(Date.now() - 3 * 3600_000);
     // Dedupe keys are indexed episode identities, so failed/pending reminders cannot starve later carts.
     const ids = await guarded(lease, tx => tx.$queryRaw<Array<{ id: string }>>`
-        SELECT c.id FROM "Cart" c WHERE c."userId" IS NOT NULL AND c."updatedAt" < ${cutoff}
+        SELECT c.id FROM "Cart" c JOIN "User" u ON u.id = c."userId" AND u."newsletterOptIn" = true
+        WHERE c."updatedAt" < ${cutoff}
           AND c."abandonedEmailSentAt" IS NULL AND EXISTS (SELECT 1 FROM "CartItem" i WHERE i."cartId" = c.id)
           AND NOT EXISTS (SELECT 1 FROM "OutboxMessage" m WHERE m."dedupeKey" =
             'cart:' || c.id || ':' || ((extract(epoch FROM c."updatedAt") * 1000)::bigint)::text)
@@ -119,11 +120,11 @@ export async function runBoundedAbandonedCarts(lease?: JobLeaseHandle): Promise<
     for (const row of ids) {
         if (Date.now() >= deadline) break;
         const queued = await guarded(lease, async tx => {
-            const cart = await tx.cart.findFirst({ where: { id: row.id, userId: { not: null }, updatedAt: { lt: cutoff }, abandonedEmailSentAt: null, items: { some: {} } },
-                include: { user: { select: { email: true } }, items: { include: { product: { select: { name: true } } } } } });
+            const cart = await tx.cart.findFirst({ where: { id: row.id, userId: { not: null }, user: { newsletterOptIn: true }, updatedAt: { lt: cutoff }, abandonedEmailSentAt: null, items: { some: {} } },
+                include: { user: { select: { id: true, email: true } }, items: { include: { product: { select: { name: true } } } } } });
             if (!cart?.user?.email) return false;
             await enqueueEmail(tx, `cart:${cart.id}:${cart.updatedAt.getTime()}`,
-                () => sendAbandonedCartEmail({ to: cart.user!.email, items: cart.items.map(item => ({ name: item.product.name, quantity: item.quantity })) }),
+                () => sendAbandonedCartEmail({ to: cart.user!.email, userId: cart.user!.id, items: cart.items.map(item => ({ name: item.product.name, quantity: item.quantity })) }),
                 new Date(Date.now() + 24 * 3600_000), { cartId: cart.id, updatedAt: cart.updatedAt.toISOString() });
             return true;
         });

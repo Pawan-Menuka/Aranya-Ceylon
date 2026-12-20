@@ -5,6 +5,7 @@ import { IntentLink as Link } from "./IntentLink";
 import { Seal } from "./primitives/Seal";
 import { Liyawel } from "./primitives/Motif";
 import { useMarket } from "./MarketContext";
+import { BUSINESS } from "@/lib/business";
 
 // Forest-green mega footer (ported from home-footer.jsx). Links retargeted to
 // Next routes per spec §5.
@@ -48,13 +49,14 @@ export function Footer() {
           <p style={{ fontFamily: "var(--font-ui)", fontSize: 14, color: "rgba(253,250,245,.78)", lineHeight: 1.65, margin: "0 0 22px" }}>
             Single-origin spice, lifted from the hill forests of Sri Lanka and shipped at peak aroma. Spice, as the forest intended.
           </p>
-          <div style={{ display: "flex", gap: 12 }}>
-            {["instagram", "facebook", "pinterest"].map((s) => (
-              <a key={s} href="#" aria-label={s} style={{ width: 38, height: 38, borderRadius: 999, border: "1px solid rgba(253,250,245,.28)", display: "grid", placeItems: "center" }}>
+          {/* Real profiles only, from lib/business.ts: these were dead "#" links (audit #58). */}
+          {BUSINESS.socials.length > 0 && <div style={{ display: "flex", gap: 12 }}>
+            {BUSINESS.socials.map(([s, , url]) => (
+              <a key={s} href={url} target="_blank" rel="noopener noreferrer" aria-label={s} style={{ width: 38, height: 38, borderRadius: 999, border: "1px solid rgba(253,250,245,.28)", display: "grid", placeItems: "center" }}>
                 <span style={{ width: 7, height: 7, borderRadius: 9, background: "#E6B860" }} />
               </a>
             ))}
-          </div>
+          </div>}
         </div>
         <FootCol title="Shop" links={[["All Spices", "/products"], ["Whole Spices", "/products"], ["Ground & Powders", "/products"], ["Gift Sets", "/gifts"], ["Bestsellers", "/products"]]} />
         <FootCol title="Company" links={[["Our Story", "/about"], ["Sourcing", "/about"], ["Recipes", "/recipes"], ["Journal", "/journal"], ["Stockists", "/about"]]} />
@@ -63,7 +65,7 @@ export function Footer() {
       {/* trust strip */}
       <div style={{ maxWidth: 1280, margin: "0 auto", padding: "0 40px" }}>
         <div style={{ display: "flex", gap: 28, flexWrap: "wrap", padding: "26px 0", borderTop: "1px solid rgba(253,250,245,.14)", borderBottom: "1px solid rgba(253,250,245,.14)" }}>
-          {[["GI Certified", "Protected origin"], ["Organic", "EU & USDA"], ["Secure Checkout", "256-bit SSL"], ["Worldwide Shipping", "Tracked & insured"]].map((t) => (
+          {[["Ships in 24 hours", "Sealed fresh to order"], ["Secure Checkout", "256-bit SSL"], ["Worldwide Shipping", "Sri Lanka & overseas"]].map((t) => (
             <div key={t[0]} style={{ display: "flex", alignItems: "center", gap: 11, flex: "1 1 200px" }}>
               <span style={{ width: 34, height: 34, borderRadius: 8, border: "1px solid rgba(230,184,96,.45)", display: "grid", placeItems: "center", flex: "0 0 auto" }}>
                 <span style={{ width: 6, height: 6, borderRadius: 9, background: "#E6B860" }} />

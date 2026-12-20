@@ -1,5 +1,6 @@
 import type { CatalogSpice, FacetVocab, Product, ProductCard } from "./types";
 import { toSpice } from "./spice-data";
+import { spiceForm } from "./spice-form";
 
 // Catalog demo dataset (ported from catalog-data.js) — the SSG/ISR fallback for
 // /products when the API is unreachable. Prices are the 100g price.
@@ -66,7 +67,7 @@ export const CATALOG_FACETS: FacetVocab = {
 // Adapter: live Product -> CatalogSpice (spec §8). Adds the facet/sort fields on
 // top of the base Spice mapping so the ported filter UI works unchanged.
 function deriveForm(p: Product | ProductCard): string {
-  return /ground|powder|masala|blend/i.test(`${p.name} ${p.category?.name ?? ""}`) ? "Ground" : "Whole";
+  return spiceForm(p.name, p.category?.name);
 }
 function deriveCategory(p: Product | ProductCard): string {
   if (p.category?.name) return p.category.name;

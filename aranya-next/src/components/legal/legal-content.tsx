@@ -1,10 +1,12 @@
 import * as React from "react";
 import Link from "next/link";
 import { LP, LH, LUL, LCallout, type LegalSection } from "./LegalCommon";
+import { BUSINESS, mailHref } from "@/lib/business";
 
 // Legal page content (ported from legal-privacy.jsx / legal-terms.jsx /
-// legal-cookies.jsx). Template copy for the design mock — review with counsel
-// before publishing. Internal cross-links point at the Next routes.
+// legal-cookies.jsx). The cookie policy now matches what the store sets, but
+// the privacy and terms text is still template copy: have it reviewed before
+// launch (audit #57, an owner action). Internal cross-links point at the Next routes.
 
 const ink = { color: "var(--ink)" } as const;
 const linkStyle = { color: "var(--brand)", fontWeight: 600 } as const;
@@ -17,6 +19,8 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
       <>
         <LP lead>Aranya Ceylon (&ldquo;Aranya&rdquo;, &ldquo;we&rdquo;, &ldquo;us&rdquo;) sources single-origin spices from the hill country of Sri Lanka and ships them worldwide. This policy explains what personal information we collect, why we collect it, and the choices you have.</LP>
         <LP>It applies to aranyaceylon.com, our checkout, and any email or messaging you exchange with our team. We are the data controller for the information described here. By using our store you agree to the practices set out below.</LP>
+        {/* The operating entity, once lib/business.ts has it (audit #57). */}
+        {BUSINESS.legalName && <LP>Aranya Ceylon is operated by {BUSINESS.legalName}{BUSINESS.address.length > 0 && <>, {BUSINESS.address.join(", ")}</>}.</LP>}
       </>
     ),
   },
@@ -29,7 +33,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
         <LUL items={[
           <span key="contact"><b style={ink}>Contact &amp; delivery details</b> — name, email, phone, billing and shipping address.</span>,
           <span key="order"><b style={ink}>Order details</b> — the spices you buy, gift messages, and your chosen market (USD international or LKR local).</span>,
-          <span key="account"><b style={ink}>Account details</b> — if you create one: a password (stored encrypted) and saved preferences such as your wishlist and Harvest Club points.</span>,
+          <span key="account"><b style={ink}>Account details</b> — if you create one: a password (stored only as a one-way hash, never readable) and saved preferences such as your wishlist and marketing choice.</span>,
           <span key="messages"><b style={ink}>Messages</b> — anything you send us by email, contact form or WhatsApp.</span>,
         ]} />
         <LH>We collect automatically</LH>
@@ -49,7 +53,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
         <LUL items={[
           "Process, mill, pack and deliver your orders, and send confirmations and tracking.",
           "Provide support and respond to your questions across email, the contact form and WhatsApp.",
-          "Run your account, wishlist and Harvest Club rewards if you choose to have one.",
+          "Run your account and wishlist if you choose to have one.",
           "Detect and prevent fraud, abuse and security incidents.",
           "Improve our spices, recipes and the store, based on aggregate usage.",
           "Send you marketing — like the harvest newsletter — only where you have opted in. You can unsubscribe anytime.",
@@ -66,7 +70,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
         <LUL items={[
           <span key="payment"><b style={ink}>Payment processors</b> — to take payment securely.</span>,
           <span key="couriers"><b style={ink}>Couriers &amp; logistics</b> — to deliver your parcel and, for international orders, to clear customs.</span>,
-          <span key="tech"><b style={ink}>Technology providers</b> — hosting, email and analytics that operate the site on our behalf under contract.</span>,
+          <span key="tech"><b style={ink}>Technology providers</b> — hosting, email and image storage that operate the site on our behalf under contract.</span>,
           <span key="authorities"><b style={ink}>Authorities</b> — where the law requires it, or to protect our rights and the safety of others.</span>,
         ]} />
         <LP>If Aranya is ever involved in a merger or acquisition, your information may transfer to the successor under the same protections set out here.</LP>
@@ -94,7 +98,7 @@ export const PRIVACY_SECTIONS: LegalSection[] = [
           "Object to or restrict certain processing, including direct marketing.",
           "Withdraw consent at any time, without affecting earlier processing.",
         ]} />
-        <LP>To exercise any of these, email <a href="mailto:privacy@aranyaceylon.com" style={linkStyle}>privacy@aranyaceylon.com</a>. We will respond within a reasonable period and may need to verify your identity first.</LP>
+        <LP>To exercise any of these, email <a href={mailHref(BUSINESS.email)} style={linkStyle}>{BUSINESS.email}</a>. We will respond within a reasonable period and may need to verify your identity first.</LP>
       </>
     ),
   },
@@ -133,7 +137,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     body: (
       <>
         <LP>You must be at least 18, or the age of majority where you live, to place an order. You may shop as a guest or create an account.</LP>
-        <LP>If you create an account, you are responsible for keeping your password confidential and for all activity under it. Tell us promptly at <a href="mailto:support@aranyaceylon.com" style={linkStyle}>support@aranyaceylon.com</a> if you suspect unauthorised use. We may suspend or close accounts that breach these terms.</LP>
+        <LP>If you create an account, you are responsible for keeping your password confidential and for all activity under it. Tell us promptly at <a href={mailHref(BUSINESS.email)} style={linkStyle}>{BUSINESS.email}</a> if you suspect unauthorised use. We may suspend or close accounts that breach these terms.</LP>
       </>
     ),
   },
@@ -203,7 +207,7 @@ export const TERMS_SECTIONS: LegalSection[] = [
     body: (
       <>
         <LP>These terms are governed by the laws of Sri Lanka, and disputes are subject to the exclusive jurisdiction of its courts, unless mandatory consumer law in your country provides otherwise.</LP>
-        <LP>We may update these terms from time to time. The version in force is the one published here when you place your order. We will update the date above when we make changes. Questions? Email <a href="mailto:support@aranyaceylon.com" style={linkStyle}>support@aranyaceylon.com</a>.</LP>
+        <LP>We may update these terms from time to time. The version in force is the one published here when you place your order. We will update the date above when we make changes. Questions? Email <a href={mailHref(BUSINESS.email)} style={linkStyle}>{BUSINESS.email}</a>.</LP>
       </>
     ),
   },
@@ -212,10 +216,9 @@ export const TERMS_SECTIONS: LegalSection[] = [
 // ============================ COOKIES ============================
 function CookieTable() {
   const rows: [string, string, string, string][] = [
-    ["Essential", "Always on", "Remember your cart, selected market (USD/LKR), checkout session and security. The store can't work without these.", "var(--brand)"],
-    ["Preferences", "Optional", "Keep your choices between visits — language, recent views, and whether you've dismissed banners.", "var(--brand-2)"],
-    ["Analytics", "Optional", "Help us understand which spices and pages are popular, in aggregate, so we can improve the store.", "var(--accent)"],
-    ["Marketing", "Optional", "Measure our campaigns and show relevant Aranya content. Set only with your consent.", "var(--gold-line)"],
+    // What the store actually sets (audit #57): no analytics or advertising cookies.
+    ["Essential", "Always on", "Keep you signed in securely, remember your cart and your market (USD or LKR), and protect checkout. The store can't work without these.", "var(--brand)"],
+    ["On your device", "Always on", "Local storage keeps your basket between visits and remembers small choices, such as closing the market notice. It stays in your browser.", "var(--brand-2)"],
   ];
   return (
     <div style={{ border: "1px solid var(--line)", borderRadius: 14, overflow: "hidden", maxWidth: 700, margin: "4px 0 22px", boxShadow: "var(--shadow-sm)" }}>
@@ -241,7 +244,7 @@ export const COOKIES_SECTIONS: LegalSection[] = [
     body: (
       <>
         <LP lead>Cookies are small text files a website stores on your device. They let the store remember things between pages and visits — like what&rsquo;s in your cart and whether you&rsquo;re shopping in USD or LKR.</LP>
-        <LP>This policy explains the cookies and similar technologies (such as local storage and pixels) we use on aranyaceylon.com, and how you can control them. It works together with our <Link href="/privacy" style={linkStyle}>Privacy Policy</Link>.</LP>
+        <LP>This policy explains the cookies and similar technologies (such as local storage) we use on aranyaceylon.com, and how you can control them. It works together with our <Link href="/privacy" style={linkStyle}>Privacy Policy</Link>.</LP>
       </>
     ),
   },
@@ -249,7 +252,7 @@ export const COOKIES_SECTIONS: LegalSection[] = [
     id: "why", title: "Why we use them",
     body: (
       <>
-        <LP>We use cookies to keep the store working, remember your preferences, understand what&rsquo;s useful, and — only with your consent — to measure our marketing. Some are set by us; some by trusted partners on our behalf.</LP>
+        <LP>We use cookies only to keep the store working and to remember your basket and market. We don&rsquo;t use analytics, advertising or tracking cookies. Our payment providers set their own cookies when you pay.</LP>
       </>
     ),
   },
@@ -257,7 +260,7 @@ export const COOKIES_SECTIONS: LegalSection[] = [
     id: "types", title: "Types of cookies we use",
     body: (
       <>
-        <LP>We group cookies into four categories. Essential cookies are always on; the rest are optional and set only where you allow them.</LP>
+        <LP>Everything we store is needed for the store to work, so there is nothing optional to switch on or off. If we ever add optional cookies, we&rsquo;ll ask first and update this page.</LP>
         <CookieTable />
       </>
     ),
@@ -266,11 +269,10 @@ export const COOKIES_SECTIONS: LegalSection[] = [
     id: "third-party", title: "Third-party cookies",
     body: (
       <>
-        <LP>A few partners may set cookies when you use the store, governed by their own privacy notices:</LP>
+        <LP>Our payment providers may set cookies when you pay, governed by their own privacy notices:</LP>
         <LUL items={[
-          <span key="payment"><b style={ink}>Payment providers</b> — to process payments securely and help prevent fraud.</span>,
-          <span key="analytics"><b style={ink}>Analytics providers</b> — to give us aggregate, privacy-respecting usage statistics.</span>,
-          <span key="embeds"><b style={ink}>Social &amp; media embeds</b> — if a page includes content such as a video or social post.</span>,
+          <span key="stripe"><b style={ink}>Stripe</b> — card payments in USD, on our checkout page, to process the payment securely and help prevent fraud.</span>,
+          <span key="payhere"><b style={ink}>PayHere</b> — payments in LKR, on PayHere&rsquo;s own payment page.</span>,
         ]} />
         <LP>We don&rsquo;t control these cookies. Please review each provider&rsquo;s policy for details of how they use data.</LP>
       </>
@@ -282,7 +284,6 @@ export const COOKIES_SECTIONS: LegalSection[] = [
       <>
         <LP>You&rsquo;re in control. You can:</LP>
         <LUL items={[
-          "Set your preferences in our cookie banner when you first visit, and change them anytime from the link in the footer.",
           "Adjust or block cookies in your browser settings — most browsers let you delete existing cookies and refuse new ones.",
           "Use private/incognito browsing to limit what's stored.",
         ]} />
@@ -294,7 +295,7 @@ export const COOKIES_SECTIONS: LegalSection[] = [
     id: "changes", title: "Changes to this policy",
     body: (
       <>
-        <LP>We may update this Cookie Policy as the store and the cookies we use change. We&rsquo;ll update the date above when we do. For anything else about your data, see our <Link href="/privacy" style={linkStyle}>Privacy Policy</Link> or email <a href="mailto:privacy@aranyaceylon.com" style={linkStyle}>privacy@aranyaceylon.com</a>.</LP>
+        <LP>We may update this Cookie Policy as the store and the cookies we use change. We&rsquo;ll update the date above when we do. For anything else about your data, see our <Link href="/privacy" style={linkStyle}>Privacy Policy</Link> or email <a href={mailHref(BUSINESS.email)} style={linkStyle}>{BUSINESS.email}</a>.</LP>
       </>
     ),
   },

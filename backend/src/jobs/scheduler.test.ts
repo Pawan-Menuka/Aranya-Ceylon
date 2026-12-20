@@ -10,7 +10,7 @@ interface CartRow {
     userId: string | null;
     updatedAt: Date;
     abandonedEmailSentAt: Date | null;
-    user: { email: string } | null;
+    user: { id: string; email: string; newsletterOptIn: boolean } | null;
     items: { product: { name: string }; quantity: number }[];
 }
 
@@ -23,6 +23,7 @@ interface VariantRow {
 
 type CartFilter = { where: {
     userId?: { not: null };
+    user?: { newsletterOptIn: boolean };
     updatedAt?: { lt: Date };
     abandonedEmailSentAt?: null;
     items?: { some: object };
@@ -45,6 +46,7 @@ vi.mock('../lib/prisma.js', () => ({
             findMany: async ({ where }: CartFilter) => {
                 return store.carts.filter((c) => {
                     if (where.userId?.not === null && c.userId === null) return false;
+                    if (where.user && c.user?.newsletterOptIn !== where.user.newsletterOptIn) return false;
                     if (where.updatedAt?.lt && !(c.updatedAt < where.updatedAt.lt)) return false;
                     if (where.abandonedEmailSentAt === null && c.abandonedEmailSentAt !== null) return false;
                     if (where.items?.some && c.items.length === 0) return false;
@@ -86,7 +88,7 @@ function cart(overrides: Partial<CartRow> = {}): CartRow {
         userId: 'user_1',
         updatedAt: hoursAgo(4), // past the 3h cutoff by default
         abandonedEmailSentAt: null,
-        user: { email: 'buyer@example.com' },
+        user: { id: 'user_1', email: 'buyer@example.com', newsletterOptIn: true },
         items: [{ product: { name: 'Ceylon Cinnamon' }, quantity: 2 }],
         ...overrides,
     };
@@ -109,11 +111,22 @@ describe('runAbandonedCartRecovery', () => {
         expect(sent).toBe(1);
         expect(sendAbandonedCartEmail).toHaveBeenCalledWith({
             to: 'buyer@example.com',
+            userId: 'user_1',
             items: [{ name: 'Ceylon Cinnamon', quantity: 2 }],
         });
         expect(store.updatedCarts).toEqual([
             { id: 'cart_1', data: { abandonedEmailSentAt: expect.any(Date) } },
         ]);
+    });
+
+    it('never emails a user who has not opted in to marketing (audit #61)', async () => {
+        store.carts = [cart({ user: { id: 'user_1', email: 'buyer@example.com', newsletterOptIn: false } })];
+
+        const sent = await runAbandonedCartRecovery();
+
+        expect(sent).toBe(0);
+        expect(sendAbandonedCartEmail).not.toHaveBeenCalled();
+        expect(store.updatedCarts).toEqual([]);
     });
 
     it('never targets a guest cart (no email was ever captured to send to)', async () => {

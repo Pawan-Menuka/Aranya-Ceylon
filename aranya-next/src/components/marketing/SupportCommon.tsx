@@ -4,6 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import type { Market } from "@/lib/types";
 import { Reveal } from "../primitives/Reveal";
+import { BUSINESS, mailHref, whatsappHref } from "@/lib/business";
 import { Liyawel, Eyebrow } from "../primitives/Motif";
 
 // Support cluster shared parts (ported from support-common.jsx). Dark branded
@@ -103,8 +104,8 @@ export function SupportCTA({ market = "intl", exclude }: { market?: Market; excl
         <Reveal delay={150}>
           <div style={{ display: "flex", gap: 13, justifyContent: "center", flexWrap: "wrap" }}>
             {exclude !== "contact" && <Link href="/contact" className={btn} style={{ width: "auto", padding: "14px 28px", display: "inline-block" }}>Contact us</Link>}
-            <a href="https://wa.me/94812490000" style={{ fontFamily: "var(--font-ui)", fontSize: 14, fontWeight: 700, letterSpacing: ".02em", padding: "14px 26px", borderRadius: "var(--radius)", background: "rgba(253,250,245,.12)", color: "#FDFAF5", border: "1px solid rgba(253,250,245,.34)", display: "inline-flex", alignItems: "center", gap: 9 }}>
-              <SIcon name="whatsapp" size={18} stroke="#FDFAF5" />Chat on WhatsApp
+            <a href={BUSINESS.whatsapp ? whatsappHref(BUSINESS.whatsapp) : mailHref(BUSINESS.email)} style={{ fontFamily: "var(--font-ui)", fontSize: 14, fontWeight: 700, letterSpacing: ".02em", padding: "14px 26px", borderRadius: "var(--radius)", background: "rgba(253,250,245,.12)", color: "#FDFAF5", border: "1px solid rgba(253,250,245,.34)", display: "inline-flex", alignItems: "center", gap: 9 }}>
+              <SIcon name={BUSINESS.whatsapp ? "whatsapp" : "mail"} size={18} stroke="#FDFAF5" />{BUSINESS.whatsapp ? "Chat on WhatsApp" : "Email us"}
             </a>
           </div>
         </Reveal>

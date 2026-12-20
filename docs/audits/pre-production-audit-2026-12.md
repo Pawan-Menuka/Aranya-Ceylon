@@ -255,7 +255,7 @@ New findings from Wave 4 (Low; added to the backlog, not fixed in this wave):
    - phase 2 clicked the desktop "Shop" link at 390 px, where it now lives in the #48 menu panel → the check opens the menu first (test only);
    - phase 3 required the empty slot to show "Missing photography" → now requires no authoring caption, the #52 contract (test only);
    - phase 7 found **a real regression**: #51 replaced the curated two-paragraph stories of the hand-written spices with the one-sentence catalogue description → curated copy wins again, the description fills in for every uncurated product; regression test corrected.
-   All nine browser phases pass locally against the fixture build (`run.mjs --smoke`, then phases 1–9). CI result: see the PR.
+   All nine browser phases pass locally against the fixture build (`run.mjs --smoke`, then phases 1–9). CI result: 4/4 green on `6988635` (incl. Performance smoke); PR #198 merged into Develop as `db2ae6d`.
 
 **#52 cover uploads, added to Wave 4 on owner approval** (same gate re-run after the change):
 
@@ -273,16 +273,31 @@ New findings from Wave 4 (Low; added to the backlog, not fixed in this wave):
 
 | # | Severity | File:line | Finding | Fix approach | Status |
 |---|---|---|---|---|---|
-| 5 | High | `BuyBox.tsx:88,128,187`; `lib/cart.ts:182-186` | "Whole quills / Freshly ground" choice is silently dropped — customer picks ground, receives whole. | Remove the selector or model grind end to end. | decision |
-| 6 | High | `components/home/Heritage.tsx:66` | Newsletter signup is fake ("check your inbox", nothing sent). | Hide or wire to a real endpoint. | decision |
-| 7 | High | `SignedOutGate.tsx:126-129`; `legal-content.tsx:32,52` | "Harvest Club" loyalty points promised (incl. privacy policy); no backend. | Remove claims or build. | decision |
-| 8 | Medium | `gifts/page.tsx:11`; `GiftsClient.tsx:132`; `cart.service.ts:24` | "Complimentary gift wrap" vs $4.50 / Rs 400 charged. | Align copy or pricing. | decision |
-| 10 | Medium | Footer, badges, buy box | Unverified claims: "Organic — EU & USDA", "GI Certified", "Ships in 24 hours", "Tracked & insured", "256-bit SSL". | Owner confirms each; remove untrue ones. | decision |
-| 57 | High | `components/legal/legal-content.tsx` | **Legal pages are unreviewed template copy** ("review with counsel before publishing"): cookie policy promises a banner and preferences link that don't exist, lists cookies the site doesn't set; **no legal entity name or address**. | Counsel review; owner supplies entity details. | decision |
-| 58 | High | `ContactClient.tsx`, `SupportCommon.tsx`, `ShippingClient.tsx`, `WholesaleClient.tsx` | Contact details look like placeholders and disagree ("+94 81 249 0000" as phone and WhatsApp on 4 pages; "No. 24, Spice Garden Road"; mailboxes that may not exist). | Owner supplies real details; one shared constant. | decision |
-| 59 | Medium | `GiftsClient.tsx:86-93`; `lib/gifts-data.ts` | Gift "Save X%" strike-through price computed from the static demo catalogue (reference-pricing compliance risk). | Compute from live component prices or remove. | decision |
-| 60 | Medium | `WholesaleClient.tsx:309-312`; `wholesale.controller.ts:26-48` | Wholesale form's only checkbox is required **and signs applicants up for marketing**; success screen claims "We've emailed a copy" (nothing sent). | Separate optional consent; fix copy or send the copy. | decision |
-| 61 | Low→legal | `schema.prisma:118` | Oct #25 still open, **confirmed live**: new accounts get `newsletterOptIn: true` with no checkbox shown; abandoned-cart mail ignores it, no unsubscribe link. | Default `false`, honour flag, add unsubscribe. | decision |
+| 5 | High | `BuyBox.tsx:88,128,187`; `lib/cart.ts:182-186` | "Whole quills / Freshly ground" choice is silently dropped — customer picks ground, receives whole. | Remove the selector or model grind end to end. | done — Cut selector removed; the basket line records the product's own form (Whole/Ground from its name/category) |
+| 6 | High | `components/home/Heritage.tsx:66` | Newsletter signup is fake ("check your inbox", nothing sent). | Hide or wire to a real endpoint. | done — homepage signup hidden until an email-list service is chosen (component kept in `Heritage.tsx`); the account "Harvest List" switch is the real consent flag |
+| 7 | High | `SignedOutGate.tsx:126-129`; `legal-content.tsx:32,52` | "Harvest Club" loyalty points promised (incl. privacy policy); no backend. | Remove claims or build. | done — sign-in page benefit is now "Saved spices"; Harvest Club gone from the privacy policy and the account meta description |
+| 8 | Medium | `gifts/page.tsx:11`; `GiftsClient.tsx:132`; `cart.service.ts:24` | "Complimentary gift wrap" vs $4.50 / Rs 400 charged. | Align copy or pricing. | done — "Gift wrapping available" / "Optional gift wrapping"; the $4.50 / Rs 400 charge stays |
+| 10 | Medium | Footer, badges, buy box | Unverified claims: "Organic — EU & USDA", "GI Certified", "Ships in 24 hours", "Tracked & insured", "256-bit SSL". | Owner confirms each; remove untrue ones. | done — footer, buy box, About, FAQ, Shipping, Wholesale, order tracking and admin label: no GI, Organic EU & USDA or "tracked & insured" claims; "Ships in 24 hours" and SSL kept (owner-confirmed / true); product certification row was already data-driven (BUG-20) |
+| 57 | High | `components/legal/legal-content.tsx` | **Legal pages are unreviewed template copy** ("review with counsel before publishing"): cookie policy promises a banner and preferences link that don't exist, lists cookies the site doesn't set; **no legal entity name or address**. | Counsel review; owner supplies entity details. | partly done — cookie policy rewritten to what the store sets (essential cookies + local storage, Stripe/PayHere, no analytics, no banner); passwords described as hashed; privacy shows the operator once `lib/business.ts` has it. **Owner actions:** legal entity details; legal review of privacy/terms (deployment checklist §7) |
+| 58 | High | `ContactClient.tsx`, `SupportCommon.tsx`, `ShippingClient.tsx`, `WholesaleClient.tsx` | Contact details look like placeholders and disagree ("+94 81 249 0000" as phone and WhatsApp on 4 pages; "No. 24, Spice Garden Road"; mailboxes that may not exist). | Owner supplies real details; one shared constant. | partly done — all contact details come from `lib/business.ts`; placeholder phone, WhatsApp, street address, extra mailboxes, "Find us" section and dead `#` social links (contact page + footer) hidden until filled in; only support@ shown. **Owner action:** fill in `lib/business.ts` (checklist §7) |
+| 59 | Medium | `GiftsClient.tsx:86-93`; `lib/gifts-data.ts` | Gift "Save X%" strike-through price computed from the static demo catalogue (reference-pricing compliance risk). | Compute from live component prices or remove. | done — "bought separately" = each item's live variant at the set's jar size in the shopper's market; no saving shown if any item has no live price |
+| 60 | Medium | `WholesaleClient.tsx:309-312`; `wholesale.controller.ts:26-48` | Wholesale form's only checkbox is required **and signs applicants up for marketing**; success screen claims "We've emailed a copy" (nothing sent). | Separate optional consent; fix copy or send the copy. | done — marketing box optional and sent to the trade inbox as "Marketing updates: yes/no"; "We've emailed a copy" replaced by "We'll reply to …" |
+| 61 | Low→legal | `schema.prisma:118` | Oct #25 still open, **confirmed live**: new accounts get `newsletterOptIn: true` with no checkbox shown; abandoned-cart mail ignores it, no unsubscribe link. | Default `false`, honour flag, add unsubscribe. | done — default `false`; migration resets every existing account to opted out; reminders only to opted-in users (checked when queued and again at send time) with a signed one-click unsubscribe link + `List-Unsubscribe` header |
+
+**Wave 5 test gate** (#5–#8, #10, #57–#61):
+
+1. Unit: `pnpm test:unit` 737/737 (12 new: unsubscribe tokens and route, reminders skip opted-out users when queued and at send time, unsubscribe link and header in the reminder, headers through the outbox transport).
+2. Regression: 270/270 (11 new in `honest-claims.test.ts`: each removed claim/control stays removed, live gift savings maths).
+3. Integration: 20/20 on a disposable PostgreSQL 18; the new migration applied and the column default reads `false`. The leased reminder job's changed SQL, run against that database with one opted-in and one opted-out stale cart, queued only the opted-in one.
+4. e2e: 4/4. 5. typecheck and lint clean. 6. Builds all succeed. 7. Audit unchanged (30: 0 critical; no new dependencies).
+8. Live (dev DB, migration applied with the owner's standing approval):
+   - Home has no newsletter block; footer strip shows Ships in 24 hours / Secure Checkout / Worldwide Shipping; footer social links hidden.
+   - Product page: no Cut row; trust rows "Ships in 24 hours · Worldwide delivery" and "Secure checkout · Paid through Stripe"; basket line "100g · Whole".
+   - Gifts: "Gift wrapping available"; USD and LKR "bought separately" totals match an independent recomputation from the live API ($32.19 / Rs 4,782 etc.); the two sets containing Mace Blades (no live 50 g price) show no saving.
+   - Contact: cards Send a message / Email us / Find an answer; only support@aranyaceylon.com; no "Find us", socials or `#` links. FAQ, Shipping and support CTAs offer "Email us" in place of WhatsApp. Cookie policy: two rows, Stripe/PayHere, no banner, dated December 2026.
+   - Wholesale: submitted with the marketing box unticked → "Application received … We'll reply to …".
+   - Unsubscribe through the BFF: a tampered link → `/account?unsubscribed=0`, flag unchanged; the signed link → `/account?unsubscribed=1`, flag off; signed in, the page opens Profile showing "You're unsubscribed". The signed-out notice was checked in code only (the test browser session was not signed out).
+9. Performance smoke run locally before pushing: `run.mjs --smoke` and browser phases 1–9 all pass. CI result: see the PR.
 
 ## Wave 6 — Performance
 

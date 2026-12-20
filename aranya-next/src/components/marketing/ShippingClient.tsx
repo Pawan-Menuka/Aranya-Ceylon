@@ -8,6 +8,7 @@ import { Eyebrow } from "../primitives/Motif";
 import { useMarket } from "../MarketContext";
 import { CONFIG, fmt } from "@/lib/cart";
 import { SupportHeader, SupportCTA, SIcon } from "./SupportCommon";
+import { BUSINESS, mailHref, whatsappHref } from "@/lib/business";
 
 // Shipping & Returns page (ported from shipping.jsx). Market-driven rate tables
 // (domestic LKR / international USD), tracking explainer, customs note, returns.
@@ -77,7 +78,7 @@ function ShipRates({ market }: { market: Market }) {
   };
   const intl: RateCardProps = {
     region: { name: "International", icon: "plane" },
-    currencyNote: "Tracked & insured · priced in USD",
+    currencyNote: "International courier · priced in USD",
     you: !local,
     freeLine: us.freeShip === null ? undefined : `Free standard shipping over $${us.freeShip}`,
     rows: [
@@ -162,7 +163,7 @@ function ReturnsPolicy({ market }: { market: Market }) {
     ["receipt", "Refund timing", "Approved refunds go back to your original payment method within 2 business days, and usually appear within 5–10 days."],
   ];
   const steps: [string, string][] = [
-    ["Reach out", "Email support@aranyaceylon.com or WhatsApp us with your order number and what's wrong."],
+    ["Reach out", `Email ${BUSINESS.email}${BUSINESS.whatsapp ? " or WhatsApp us" : ""} with your order number and what's wrong.`],
     ["We confirm", "We reply within a business day with return instructions, or arrange a free replacement straight away."],
     ["Resolved", "Once we receive or verify the item, your refund or replacement is on its way."],
   ];
@@ -208,7 +209,7 @@ function ReturnsPolicy({ market }: { market: Market }) {
               </div>
               <div style={{ marginTop: 34, paddingTop: 24, borderTop: "1px solid rgba(253,250,245,.16)", display: "flex", gap: 13, flexWrap: "wrap" }}>
                 <Link href="/contact" className={local ? "btn btn-local" : "btn btn-intl"} style={{ width: "auto", padding: "13px 26px", display: "inline-block" }}>Start a return</Link>
-                <a href="https://wa.me/94812490000" style={{ fontFamily: "var(--font-ui)", fontSize: 14, fontWeight: 700, padding: "13px 24px", borderRadius: "var(--radius)", background: "rgba(253,250,245,.12)", color: "#FDFAF5", border: "1px solid rgba(253,250,245,.32)", display: "inline-flex", alignItems: "center", gap: 9 }}><SIcon name="whatsapp" size={17} stroke="#FDFAF5" />WhatsApp us</a>
+                <a href={BUSINESS.whatsapp ? whatsappHref(BUSINESS.whatsapp) : mailHref(BUSINESS.email)} style={{ fontFamily: "var(--font-ui)", fontSize: 14, fontWeight: 700, padding: "13px 24px", borderRadius: "var(--radius)", background: "rgba(253,250,245,.12)", color: "#FDFAF5", border: "1px solid rgba(253,250,245,.32)", display: "inline-flex", alignItems: "center", gap: 9 }}><SIcon name={BUSINESS.whatsapp ? "whatsapp" : "mail"} size={17} stroke="#FDFAF5" />{BUSINESS.whatsapp ? "WhatsApp us" : "Email us"}</a>
               </div>
             </div>
           </div>

@@ -6,6 +6,7 @@ import { Eyebrow } from "../primitives/Motif";
 import { useMarket } from "../MarketContext";
 import { CONFIG, fmt } from "@/lib/cart";
 import { SupportHeader, SupportCTA, SIcon } from "./SupportCommon";
+import { BUSINESS } from "@/lib/business";
 
 // FAQ page (ported from faq.jsx). Categorised accordions with a sticky category
 // rail + scroll-spy.
@@ -17,7 +18,7 @@ const FAQ_CATS: FaqCat[] = [
     id: "orders", name: "Orders", icon: "receipt",
     items: [
       ["How do I place an order?", "Browse the shop, choose a weight and whole or ground for each spice, and add to bag. When you're ready, head to checkout — you can pay as a guest or sign in. You'll get an email confirmation with your order number the moment it's placed."],
-      ["Can I change or cancel an order after placing it?", "We mill and pack to order, usually within a few hours, so reach us quickly. If your order hasn't entered packing we can edit or cancel it — message support@aranyaceylon.com or WhatsApp us with your order number and we'll sort it."],
+      ["Can I change or cancel an order after placing it?", `We mill and pack to order, usually within a few hours, so reach us quickly. If your order hasn't entered packing we can edit or cancel it — email ${BUSINESS.email}${BUSINESS.whatsapp ? " or WhatsApp us" : ""} with your order number and we'll sort it.`],
       ["Do I need an account to buy?", "No — guest checkout is always available. An account simply saves your addresses, lets you reorder in a tap, and keeps your order history and tracking in one place."],
       ["I didn't receive an order confirmation email.", "Check your spam or promotions folder first. If it's not there within 15 minutes, the email may have a typo — contact us with your name and the rough order time and we'll resend it."],
     ],
@@ -25,7 +26,7 @@ const FAQ_CATS: FaqCat[] = [
   {
     id: "shipping", name: "Shipping", icon: "truck",
     items: [
-      ["Where do you ship?", "Across Sri Lanka and to 40+ countries worldwide. Domestic orders are dispatched from Kandy; international orders ship tracked and insured. Full rates and timings live on our Shipping & Returns page."],
+      ["Where do you ship?", "Across Sri Lanka and to 40+ countries worldwide. Domestic orders are dispatched from Kandy; international orders go by international courier. Full rates and timings live on our Shipping & Returns page."],
       ["How long will my order take?", "Within Sri Lanka, expect 2–4 working days (1–2 for Colombo express). International standard runs 7–14 working days, express 3–6, depending on destination and customs."],
       // Answered only while free shipping is actually offered (lib/cart.ts CONFIG).
       ...(CONFIG.local.freeShip === null || CONFIG.intl.freeShip === null ? [] : [[
@@ -38,7 +39,7 @@ const FAQ_CATS: FaqCat[] = [
   {
     id: "products", name: "Products", icon: "leaf",
     items: [
-      ["Are your spices organic and certified?", "Every lot is single-origin and traceable to a named Sri Lankan estate, with Geographical Indication paperwork and EU/USDA organic certificates on file. Certification varies by spice — it's noted on each product page."],
+      ["Are your spices certified?", "Every spice is grown in Sri Lanka. Certification varies by spice: where a product holds one, it is listed in the details on its product page."],
       ["Whole or ground — which should I buy?", "Whole spices keep their aroma far longer, so for anything you'll use over months, buy whole and grind as needed. Ground is milled fresh to order for convenience; use it within a few months for the best flavour."],
       ["How should I store my spices?", "Keep them sealed, cool, dark and dry — away from the stove and direct sun. Our pouches are resealable; for long-term storage, decant into airtight jars. Avoid the fridge, which introduces moisture."],
       ["What's the shelf life?", "Whole spices stay vivid for 2–3 years, ground for around a year, stored well. We date every lot and ship at peak aroma rather than from long-term storage, so you start the clock fresh."],
@@ -58,7 +59,7 @@ const FAQ_CATS: FaqCat[] = [
     id: "returns", name: "Returns", icon: "refresh",
     items: [
       ["What is your return policy?", "Because spice is a consumable, we accept returns on unopened, sealed items within 30 days of delivery. If something isn't right with an opened item, contact us — we'll always make it fair."],
-      ["My order arrived damaged or leaking.", "We're sorry — send a photo to support@aranyaceylon.com within 7 days of delivery and we'll ship a free replacement or refund the affected items, no return needed."],
+      ["My order arrived damaged or leaking.", `We're sorry — send a photo to ${BUSINESS.email} within 7 days of delivery and we'll ship a free replacement or refund the affected items, no return needed.`],
       ["I received the wrong item.", "Our mistake to fix. Message us with your order number and a photo of what arrived, and we'll get the correct spice on its way and sort the return at our cost."],
       ["How long do refunds take?", "Once approved, refunds are issued to your original payment method within 2 business days and typically appear within 5–10 days, depending on your bank or card provider."],
       ["Can I return opened spice?", "We can't resell opened food, so opened items aren't returnable for change-of-mind. But if the quality fell short of what you expected, reach out — we stand behind every lot."],

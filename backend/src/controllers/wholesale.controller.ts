@@ -18,15 +18,13 @@ const wholesaleSchema = z.object({
     volume: z.string().max(100).optional(),
     website: z.string().max(300).optional(),
     message: z.string().max(5000).optional(),
-    consent: z.boolean(),
+    // Optional marketing opt-in, separate from the application itself: applying
+    // for trade pricing must not require signing up for updates (audit #60).
+    marketingOptIn: z.boolean().optional(),
 });
 
 export async function submitWholesale(req: Request, res: Response) {
     const data = wholesaleSchema.parse(req.body);
-
-    if (!data.consent) {
-        return res.status(400).json({ error: 'Consent is required.' });
-    }
 
     const ref = `WS-${randomUUID().toUpperCase()}`;
 
@@ -44,6 +42,7 @@ export async function submitWholesale(req: Request, res: Response) {
                 ['Volume', data.volume ?? '—'],
                 ['Website', data.website ?? '—'],
                 ['Message', data.message ?? '—'],
+                ['Marketing updates', data.marketingOptIn ? 'Yes, opted in' : 'No'],
             ],
     });
     if (outboxEnabled()) {

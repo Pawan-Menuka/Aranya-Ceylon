@@ -8,28 +8,29 @@ import { Eyebrow } from "../primitives/Motif";
 import { ImageSlot } from "../primitives/ImageSlot";
 import { useMarket } from "../MarketContext";
 import { SupportHeader, SIcon } from "./SupportCommon";
+import { BUSINESS, mailHref, telHref, whatsappHref } from "@/lib/business";
 
 // Contact page (ported from contact.jsx). Dark support header → quick channel
 // cards (overlapping) → form + directory → visit-us map.
 
-const CONTACT = {
-  phone: "+94 81 249 0000",
-  wa: "https://wa.me/94812490000",
-  waLabel: "+94 81 249 0000",
-  hours: "Mon–Sat · 9:00–18:00 IST",
-  address: ["No. 24, Spice Garden Road", "Kandy 20000, Sri Lanka"],
-  emails: [
-    ["headset", "Orders & general help", "support@aranyaceylon.com", "Tracking, changes, anything store-related"],
-    ["truck", "Wholesale & trade", "trade@aranyaceylon.com", "Bulk pricing, samples, trade accounts"],
-    ["spark", "Press & partnerships", "press@aranyaceylon.com", "Media, collaborations, stockist enquiries"],
-  ] as [string, string, string, string][],
-};
+// Real details only, from lib/business.ts (audit #58). Phone, WhatsApp, the
+// address and socials show once they are filled in there.
+const DESKS: [string, string, string, string, string][] = [
+  ["headset", "Orders & general help", BUSINESS.email, "Tracking, changes, anything store-related", mailHref(BUSINESS.email)],
+  ["truck", "Wholesale & trade", "Trade application form", "Bulk pricing, samples, trade accounts", "/wholesale#apply"],
+  ["spark", "Press & partnerships", BUSINESS.email, "Media, collaborations, stockist enquiries", mailHref(BUSINESS.email)],
+];
 
 function ContactChannels() {
+  // Without a phone or WhatsApp line, the form and the FAQ keep the row at three.
   const cards: [string, string, string, string, string, string][] = [
-    ["whatsapp", "WhatsApp us", CONTACT.waLabel, "Fastest reply · within minutes in working hours", CONTACT.wa, "Open chat"],
-    ["mail", "Email us", "support@aranyaceylon.com", "A real reply within one business day", "mailto:support@aranyaceylon.com", "Write an email"],
-    ["phone", "Call the house", CONTACT.phone, CONTACT.hours, "tel:+94812490000", "Call now"],
+    BUSINESS.whatsapp
+      ? ["whatsapp", "WhatsApp us", "+" + BUSINESS.whatsapp, "Fastest reply · within minutes in working hours", whatsappHref(BUSINESS.whatsapp), "Open chat"]
+      : ["chat", "Send a message", "Use the form below", "We reply by email, usually within one business day", "#message", "Open the form"],
+    ["mail", "Email us", BUSINESS.email, "A real reply within one business day", mailHref(BUSINESS.email), "Write an email"],
+    BUSINESS.phone
+      ? ["phone", "Call the house", BUSINESS.phone, BUSINESS.hours, telHref(BUSINESS.phone), "Call now"]
+      : ["search", "Find an answer", "Help & FAQ", "Shipping, orders, returns and our spices", "/faq", "Browse answers"],
   ];
   return (
     <section style={{ background: "var(--bg)", padding: "0 0 18px" }}>
@@ -79,7 +80,7 @@ function ContactMain({ market }: { market: Market }) {
       setRef(res.ref);
       setDone(true);
     } catch (err) {
-      setError((err as Error)?.message || "Sorry — your message couldn't be sent. Please try again, or email us directly at hello@aranyaceylon.com.");
+      setError((err as Error)?.message || "Sorry — your message couldn't be sent. Please try again, or email us directly at " + BUSINESS.email + ".");
     } finally {
       setSubmitting(false);
     }
@@ -96,7 +97,7 @@ function ContactMain({ market }: { market: Market }) {
     <section style={{ background: "var(--bg)", padding: "30px 0 100px" }}>
       <div className="home-section-pad ct-main" style={{ maxWidth: 1180, margin: "0 auto", padding: "0 40px", display: "grid", gridTemplateColumns: "1.15fr 0.85fr", gap: 56, alignItems: "start" }}>
         <Reveal>
-          <div style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 18, boxShadow: "var(--shadow-md)", padding: "clamp(26px,3vw,42px)" }}>
+          <div id="message" style={{ background: "#fff", border: "1px solid var(--line)", borderRadius: 18, boxShadow: "var(--shadow-md)", padding: "clamp(26px,3vw,42px)", scrollMarginTop: 96 }}>
             {done ? (
               <div style={{ textAlign: "center", padding: "26px 6px" }}>
                 <div style={{ width: 62, height: 62, borderRadius: 999, background: local ? "var(--brand)" : "var(--accent)", display: "grid", placeItems: "center", margin: "0 auto 20px" }}>
@@ -144,8 +145,8 @@ function ContactMain({ market }: { market: Market }) {
             <div>
               <Eyebrow>Email the right desk</Eyebrow>
               <div style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 18 }}>
-                {CONTACT.emails.map(([icon, title, addr, note]) => (
-                  <a key={addr} href={"mailto:" + addr} style={{ display: "flex", gap: 14, alignItems: "flex-start", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 13, padding: "16px 16px", transition: "border-color .15s" }}
+                {DESKS.map(([icon, title, addr, note, href]) => (
+                  <a key={title} href={href} style={{ display: "flex", gap: 14, alignItems: "flex-start", background: "var(--surface)", border: "1px solid var(--line)", borderRadius: 13, padding: "16px 16px", transition: "border-color .15s" }}
                     onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--brand)")} onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--line)")}>
                     <div style={{ width: 38, height: 38, borderRadius: 10, flex: "0 0 auto", display: "grid", placeItems: "center", background: "#fff", border: "1px solid var(--line)" }}><SIcon name={icon} size={18} stroke="var(--brand)" /></div>
                     <div>
@@ -162,7 +163,7 @@ function ContactMain({ market }: { market: Market }) {
           <Reveal delay={130}>
             <div style={{ background: "var(--brand)", color: "#FDFAF5", borderRadius: 16, padding: "24px 24px" }}>
               <div className="eyebrow" style={{ color: "#E6B860", marginBottom: 14 }}>Response times</div>
-              {([["whatsapp", "WhatsApp", "Minutes, in working hours"], ["mail", "Email", "Within one business day"], ["headset", "Order issues", "Same day, Mon–Sat"]] as [string, string, string][]).map(([ic, t, v]) => (
+              {([...(BUSINESS.whatsapp ? [["whatsapp", "WhatsApp", "Minutes, in working hours"]] : []), ["mail", "Email", "Within one business day"], ["headset", "Order issues", "Same day, Mon–Sat"]] as [string, string, string][]).map(([ic, t, v]) => (
                 <div key={t} style={{ display: "flex", alignItems: "center", gap: 12, padding: "9px 0", borderBottom: t === "Order issues" ? "none" : "1px solid rgba(253,250,245,.16)" }}>
                   <SIcon name={ic} size={18} stroke="#E6B860" />
                   <span style={{ fontFamily: "var(--font-ui)", fontSize: 14, fontWeight: 600, flex: 1 }}>{t}</span>
@@ -172,12 +173,12 @@ function ContactMain({ market }: { market: Market }) {
             </div>
           </Reveal>
 
-          <Reveal delay={170}>
+          {BUSINESS.socials.length > 0 && <Reveal delay={170}>
             <div>
               <div className="eyebrow" style={{ color: "var(--muted)", marginBottom: 14 }}>Follow the harvest</div>
               <div style={{ display: "flex", gap: 10 }}>
-                {([["Instagram", "@aranyaceylon"], ["Facebook", "/aranyaceylon"], ["Pinterest", "/aranyaceylon"]] as [string, string][]).map(([s, h]) => (
-                  <a key={s} href="#" style={{ flex: 1, textAlign: "center", background: "#fff", border: "1px solid var(--line)", borderRadius: 11, padding: "13px 8px", transition: "border-color .15s" }}
+                {BUSINESS.socials.map(([s, h, url]) => (
+                  <a key={s} href={url} target="_blank" rel="noopener noreferrer" style={{ flex: 1, textAlign: "center", background: "#fff", border: "1px solid var(--line)", borderRadius: 11, padding: "13px 8px", transition: "border-color .15s" }}
                     onMouseEnter={(e) => (e.currentTarget.style.borderColor = "var(--brand)")} onMouseLeave={(e) => (e.currentTarget.style.borderColor = "var(--line)")}>
                     <span style={{ width: 9, height: 9, borderRadius: 9, background: "var(--accent)", display: "inline-block", marginBottom: 8 }} />
                     <span style={{ display: "block", fontFamily: "var(--font-ui)", fontSize: 12.5, fontWeight: 700, color: "var(--ink)" }}>{s}</span>
@@ -186,7 +187,7 @@ function ContactMain({ market }: { market: Market }) {
                 ))}
               </div>
             </div>
-          </Reveal>
+          </Reveal>}
         </div>
       </div>
     </section>
@@ -194,6 +195,8 @@ function ContactMain({ market }: { market: Market }) {
 }
 
 function ContactVisit() {
+  // Shown only once there is a real address to visit (audit #58).
+  if (!BUSINESS.address.length) return null;
   return (
     <section style={{ background: "var(--surface)", padding: "92px 0", borderTop: "1px solid var(--line)" }}>
       <div className="home-section-pad ct-visit" style={{ maxWidth: 1180, margin: "0 auto", padding: "0 40px", display: "grid", gridTemplateColumns: "0.9fr 1.1fr", gap: 52, alignItems: "center" }}>
@@ -205,7 +208,7 @@ function ContactVisit() {
           </p></Reveal>
           <Reveal delay={150}>
             <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-              {([["pin", CONTACT.address.join(", ")], ["clock", CONTACT.hours], ["phone", CONTACT.phone]] as [string, string][]).map(([ic, t]) => (
+              {([["pin", BUSINESS.address.join(", ")], ["clock", BUSINESS.hours], ["phone", BUSINESS.phone]] as [string, string][]).filter(([, t]) => t).map(([ic, t]) => (
                 <div key={t} style={{ display: "flex", alignItems: "center", gap: 13 }}>
                   <div style={{ width: 40, height: 40, borderRadius: 10, flex: "0 0 auto", display: "grid", placeItems: "center", background: "#fff", border: "1px solid var(--line)" }}><SIcon name={ic} size={18} stroke="var(--brand)" /></div>
                   <span style={{ fontFamily: "var(--font-ui)", fontSize: 14.5, color: "var(--ink)", fontWeight: 500 }}>{t}</span>
@@ -214,7 +217,7 @@ function ContactVisit() {
             </div>
           </Reveal>
           <Reveal delay={190}>
-            <a href="#" className="btn btn-ghost" style={{ width: "auto", padding: "13px 24px", display: "inline-flex", alignItems: "center", gap: 9, marginTop: 28 }}>
+            <a href={"https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(BUSINESS.address.join(", "))} target="_blank" rel="noopener noreferrer" className="btn btn-ghost" style={{ width: "auto", padding: "13px 24px", display: "inline-flex", alignItems: "center", gap: 9, marginTop: 28 }}>
               <SIcon name="pin" size={17} stroke="var(--brand)" />Get directions
             </a>
           </Reveal>

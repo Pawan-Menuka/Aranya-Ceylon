@@ -7,6 +7,7 @@ import { SpicePhoto } from "../primitives/SpicePhoto";
 import { Stars } from "../primitives/Stars";
 import { Badge } from "../primitives/Badge";
 import { pdContent, pdPrice } from "@/lib/pd-content";
+import { spiceForm } from "@/lib/spice-form";
 import { useCart } from "../CartContext";
 import { resolveVariant, CONFIG, fmt } from "@/lib/cart";
 import { addToWishlist, removeFromWishlist, getWishlist } from "@/lib/api/wishlist";
@@ -85,7 +86,8 @@ export function BuyBox({ spice, market, product }: { spice: Spice; market: Marke
   const c = pdContent(spice);
   const cart = useCart();
   const [weight, setWeight] = React.useState("100g");
-  const [grind, setGrind] = React.useState("Whole");
+  // No grind choice: the order records only the variant, so the product is sold as it is (audit #5).
+  const form = spiceForm(spice.name, product?.category?.name);
   const [q, setQ] = React.useState(1);
   const [saved, setSaved] = React.useState(false);
   const [added, setAdded] = React.useState(false);
@@ -125,7 +127,7 @@ export function BuyBox({ spice, market, product }: { spice: Spice; market: Marke
           return v ? { productId: product.id, variantId: v.id } : undefined;
         })()
       : undefined;
-    cart.add(spice, weight, grind, q, backendIds);
+    cart.add(spice, weight, form, q, backendIds);
     cart.openCart();
     setAdded(true);
     setTimeout(() => setAdded(false), 1400);
@@ -180,15 +182,6 @@ export function BuyBox({ spice, market, product }: { spice: Spice; market: Marke
         </div>
       </div>
 
-      <div style={{ marginBottom: 24 }}>
-        <div className="eyebrow" style={{ color: "var(--ink)", marginBottom: 10 }}>Cut</div>
-        <div className={"seg " + (isLocal ? "local" : "intl")}>
-          {["Whole", "Ground"].map((g) => (
-            <button key={g} className={g === grind ? "on" : ""} onClick={() => setGrind(g)}>{g === "Whole" ? "Whole quills" : "Freshly ground"}</button>
-          ))}
-        </div>
-      </div>
-
       <div style={{ display: "flex", gap: 12, marginBottom: 14 }}>
         <Qty q={q} setQ={setQ} />
         <button onClick={onAdd} className={isLocal ? "btn btn-local" : "btn btn-intl"} style={{ flex: 1 }}>
@@ -203,10 +196,10 @@ export function BuyBox({ spice, market, product }: { spice: Spice; market: Marke
 
       <div style={{ display: "flex", flexDirection: "column", gap: 9, marginTop: 18, paddingTop: 18, borderTop: "1px solid var(--line)" }}>
         {[
-          ["Ships in 24 hours", isLocal ? "Island-wide courier, 1–3 days" : "Tracked & insured worldwide"],
+          ["Ships in 24 hours", isLocal ? "Island-wide courier, 1–3 days" : "Worldwide delivery"],
           // Only promised while the store actually offers free shipping (lib/cart.ts CONFIG).
           ...(freeShipThreshold === null ? [] : [[isLocal ? `Free over ${fmt(freeShipThreshold, "local")}` : `Free shipping over $${freeShipThreshold}`, "Sealed at peak aroma"]]),
-          ["GI Protected origin", "Verified single-estate harvest"],
+          ["Secure checkout", isLocal ? "Paid through PayHere" : "Paid through Stripe"],
         ].map((t) => (
           <div key={t[0]} style={{ display: "flex", alignItems: "center", gap: 11 }}>
             <span style={{ width: 22, height: 22, borderRadius: 999, background: "rgba(15,110,86,.1)", display: "grid", placeItems: "center", flex: "0 0 auto" }}>

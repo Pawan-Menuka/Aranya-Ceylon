@@ -10,6 +10,7 @@ import { prisma } from '../lib/prisma.js';
 import { issueTokenPair, rotateRefreshToken, revokeTokenFamily, revokeAllUserTokens, issueEmailVerificationToken, verifyEmailToken, issuePasswordResetToken, resetPasswordWithToken } from '../services/token.service.js';
 import { sendVerificationEmail, sendPasswordResetEmail } from '../services/email.service.js';
 import { writeAuditLog } from '../services/audit.service.js';
+import { isValidUnsubscribeToken } from '../services/unsubscribe.service.js';
 import { verifySecondFactor } from '../services/two-factor.service.js';
 import { SecretBoxUnavailableError } from '../lib/secret-box.js';
 import { emailSchema, type RegisterInput, type LoginInput, type ForgotPasswordInput, type ResetPasswordInput } from '@aranya/shared';
@@ -130,6 +131,19 @@ export async function register(req: Request, res: Response) {
     }
 
     return res.status(201).json({ message: NEUTRAL_REGISTER_MESSAGE });
+}
+
+// --- Marketing unsubscribe ---
+// GET /auth/unsubscribe?u=<userId>&t=<hmac> — the link in marketing mail
+// (audit #61). No sign-in needed. Always redirects, and the same way for an
+// unknown account, so the link reveals nothing about which ids exist.
+export async function unsubscribeMarketing(req: Request, res: Response) {
+    const userId = typeof req.query.u === 'string' ? req.query.u : '';
+    const token = typeof req.query.t === 'string' ? req.query.t : '';
+    const frontend = (process.env.FRONTEND_URL ?? 'http://localhost:3000').split(',')[0]!.trim();
+    if (!isValidUnsubscribeToken(userId, token)) return res.redirect(`${frontend}/account?unsubscribed=0`);
+    await prisma.user.updateMany({ where: { id: userId }, data: { newsletterOptIn: false } });
+    return res.redirect(`${frontend}/account?unsubscribed=1`);
 }
 
 // --- Verify email ---

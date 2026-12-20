@@ -5,7 +5,7 @@ import { WholesaleClient } from "@/components/marketing/WholesaleClient";
 export const metadata: Metadata = {
   title: "Wholesale & Trade",
   description:
-    "Single-origin Ceylon spice by the kilo — supplied to kitchens, roasters and shelves. Low MOQs, GI-certified lots, private label, and tracked global logistics.",
+    "Single-origin Ceylon spice by the kilo — supplied to kitchens, roasters and shelves. Low MOQs, private label, and global logistics.",
   alternates: { canonical: "/wholesale" },
 };
 
