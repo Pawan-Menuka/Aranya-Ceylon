@@ -14,15 +14,15 @@
   "dependencies": {
     "@stripe/react-stripe-js": "^6.11.0",
     "@stripe/stripe-js": "^9.17.0",
-    "isomorphic-dompurify": "^4.4.0",
+    "isomorphic-dompurify": "^4.10.0",
     "next": "15.5.31",
-    "react": "19.3.0",
-    "react-dom": "19.3.0"
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.63.0",
+    "@playwright/test": "^1.66.1",
     "@types/node": "20.19.43",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
     "eslint": "^8.57.0",
     "eslint-config-next": "15.5.31",
